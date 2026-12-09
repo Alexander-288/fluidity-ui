@@ -3,7 +3,7 @@ const grip = dock.querySelector('.grip');
 const dropHint = document.querySelector('.drop-hint');
 const gooBody = document.querySelector('.goo-body');
 const barShadow = document.querySelector('.bar-shadow');
-const drops = [...dock.querySelectorAll('.drop')];
+const liquid = Liquid.create(dock.querySelector('.liquid'));
 const tools = [...dock.querySelectorAll('.tool')];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -99,13 +99,9 @@ function activeIndex() {
   return tools.findIndex((tool) => tool.classList.contains('active'));
 }
 
-function placeActiveBlob() {
-  const index = activeIndex();
-  const [x, y] = toolOffset(index, mode);
-  drops.forEach((drop) => {
-    drop.style.transitionDelay = `${index * 12}ms`;
-    drop.style.translate = `${x}px ${y}px`;
-  });
+function activeRect() {
+  const [x, y] = toolOffset(activeIndex(), mode);
+  return { x, y, w: BUTTON_SIZE, h: BUTTON_SIZE };
 }
 
 function setMode(newMode) {
@@ -119,7 +115,7 @@ function setMode(newMode) {
     const [x, y] = toolOffset(index, mode);
     tool.style.translate = `${x}px ${y}px`;
   });
-  placeActiveBlob();
+  liquid.glide(activeRect(), 450, activeIndex() * 12);
 }
 
 function animate(time) {
@@ -271,65 +267,12 @@ function onResize() {
   startAnimation();
 }
 
-function snapDrops() {
-  drops.forEach((drop) => {
-    drop.getAnimations().forEach((animation) => animation.cancel());
-    drop.style.transition = 'none';
-  });
-  placeActiveBlob();
-  dock.getBoundingClientRect();
-  drops.forEach((drop) => { drop.style.transition = ''; });
-}
-
-function pour(from, to) {
-  const dx = to[0] - from[0];
-  const dy = to[1] - from[1];
-  const distance = Math.hypot(dx, dy);
-  const angle = `${Math.atan2(dy, dx)}rad`;
-  const along = (t) => `${from[0] + dx * t}px ${from[1] + dy * t}px`;
-  const overshoot = 5 / distance;
-  const duration = Math.min(300 + distance * 0.6, 460);
-
-  const frame = (offset, t, stretch, squeeze) =>
-    ({ offset, translate: along(t), rotate: angle, scale: `${stretch} ${squeeze}` });
-
-  const [head, neck, tail] = drops;
-  const timing = { duration, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' };
-
-  head.animate([
-    frame(0, 0, 1, 1),
-    frame(0.3, 0.55, 1.3, 0.78),
-    frame(0.55, 1 + overshoot, 0.82, 1.16),
-    frame(0.75, 1, 1.06, 0.95),
-    frame(1, 1, 1, 1),
-  ], timing);
-
-  neck.animate([
-    frame(0, 0, 1, 1),
-    frame(0.25, 0.2, 1, 0.8),
-    frame(0.5, 0.55, 0.9, 0.6),
-    frame(0.8, 0.95, 0.95, 0.9),
-    frame(1, 1, 1, 1),
-  ], timing);
-
-  tail.animate([
-    frame(0, 0, 1, 1),
-    frame(0.3, 0.02, 0.9, 0.9),
-    frame(0.55, 0.35, 1.1, 0.6),
-    frame(0.85, 0.97, 0.9, 0.9),
-    frame(1, 1, 1, 1),
-  ], timing);
-}
-
 function selectTool(selected) {
-  const fromIndex = activeIndex();
-  const toIndex = tools.indexOf(selected);
-  if (fromIndex === toIndex) return;
+  if (selected.classList.contains('active')) return;
   tools.forEach((tool) => tool.classList.toggle('active', tool === selected));
-  snapDrops();
-  if (reducedMotion.matches) return;
-  pour(toolOffset(fromIndex, mode), toolOffset(toIndex, mode));
+  liquid.pour(activeRect());
 }
+
 tools.forEach((tool, index) => {
   tool.style.transitionDelay = `${index * 12}ms, 0s, 0s`;
   tool.addEventListener('click', () => selectTool(tool));
