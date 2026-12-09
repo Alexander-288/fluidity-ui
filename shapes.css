@@ -1,0 +1,145 @@
+:root {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --border: #e2e2de;
+  --icon: #6b6b67;
+  --icon-hover: #1f1f1d;
+  --tool-hover: #f0f0ed;
+  --tool-active: #e6e6e2;
+  --grip: #c9c9c4;
+  --grip-hover: #8a8a85;
+  --hint: rgb(0 0 0 / 0.05);
+  --hint-border: rgb(0 0 0 / 0.12);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 16px rgb(0 0 0 / 0.06);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.08), 0 18px 36px rgb(0 0 0 / 0.14);
+  --spring: cubic-bezier(0.2, 1.25, 0.4, 1);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121213;
+    --surface: #1d1d20;
+    --border: #2e2e32;
+    --icon: #8e8e95;
+    --icon-hover: #ececef;
+    --tool-hover: #26262a;
+    --tool-active: #303035;
+    --grip: #46464c;
+    --grip-hover: #8e8e95;
+    --hint: rgb(255 255 255 / 0.04);
+    --hint-border: rgb(255 255 255 / 0.12);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px rgb(0 0 0 / 0.3);
+    --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.5), 0 18px 36px rgb(0 0 0 / 0.5);
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body { background: var(--bg); }
+
+.dock {
+  position: fixed;
+  top: 0;
+  left: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  user-select: none;
+  transition: box-shadow 0.2s ease;
+}
+
+.dock.dragging { box-shadow: var(--shadow-lift); }
+
+.grip {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 0;
+  width: 44px;
+  height: 20px;
+  translate: -50% -50%;
+  cursor: grab;
+  touch-action: none;
+  transition: left 0.35s var(--spring), top 0.35s var(--spring),
+    width 0.35s var(--spring), height 0.35s var(--spring);
+}
+
+.grip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 22px;
+  height: 2px;
+  background: var(--grip);
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--border);
+  transition: width 0.35s var(--spring), height 0.35s var(--spring), background-color 0.15s ease;
+}
+
+.grip:hover::before,
+.dragging .grip::before { background: var(--grip-hover); }
+
+.dragging .grip { cursor: grabbing; }
+
+.dock[data-mode="top"] .grip { top: 100%; }
+
+.dock[data-mode="left"] .grip,
+.dock[data-mode="right"] .grip { top: 50%; width: 20px; height: 44px; }
+
+.dock[data-mode="left"] .grip { left: 100%; }
+.dock[data-mode="right"] .grip { left: 0; }
+
+.dock[data-mode="left"] .grip::before,
+.dock[data-mode="right"] .grip::before { width: 2px; height: 22px; }
+
+.tool {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--icon);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: translate 0.45s var(--spring), background-color 0.15s ease, color 0.15s ease;
+}
+
+.tool:hover { color: var(--icon-hover); background: var(--tool-hover); }
+.tool.active { color: var(--icon-hover); background: var(--tool-active); }
+.tool:focus-visible { outline: 2px solid var(--icon); outline-offset: -2px; }
+
+.tool svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drop-hint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  background: var(--hint);
+  border: 1px dashed var(--hint-border);
+  border-radius: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, translate 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.drop-hint.show { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock, .tool, .drop-hint, .grip, .grip::before { transition-duration: 0s; }
+}
