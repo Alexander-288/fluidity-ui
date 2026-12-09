@@ -1,0 +1,6 @@
+.claude/
+.superpowers/
+docs/plans/
+docs/specs/
+node_modules/
+.DS_Store
