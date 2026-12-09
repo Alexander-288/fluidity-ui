@@ -141,24 +141,6 @@
 [data-mode="left"] .grip::before,
 [data-mode="right"] .grip::before { width: 4px; height: 16px; }
 
-.drops {
-  position: absolute;
-  inset: 0;
-  filter: url(#goo-drops);
-  pointer-events: none;
-}
-
-.drop {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 40px;
-  height: 40px;
-  background: var(--blob);
-  border-radius: 50%;
-  transition: translate 0.45s var(--spring);
-}
-
 .tool {
   position: absolute;
   top: 0;
@@ -205,5 +187,5 @@
 .drop-hint.show { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tool, .drop-hint, .grip, .grip::before, .goo-nub, .drop { transition-duration: 0s; }
+  .tool, .drop-hint, .grip, .grip::before, .goo-nub { transition-duration: 0s; }
 }
