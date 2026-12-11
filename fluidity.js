@@ -45,6 +45,10 @@
       liquid.pour(knob());
       control.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    control.fl = {
+      get value() { return isChecked(control); },
+      set(on) { if (on !== isChecked(control)) { control.setAttribute('aria-checked', String(on)); liquid.pour(knob()); } },
+    };
   }
 
   function setupCheck(control) {
@@ -108,13 +112,17 @@
     const selected = () => tabs.find((tab) => tab.getAttribute('aria-selected') === 'true');
     const syncFocus = () => tabs.forEach((t) => { t.tabIndex = t === selected() ? 0 : -1; });
 
-    function choose(tab) {
-      if (tab === selected()) return;
+    function choose(tab, quiet) {
+      if (!tab || tab === selected()) return;
       tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
       syncFocus();
       liquid.pour(rectOf(tab));
-      list.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { tab } }));
+      if (!quiet) list.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { tab, value: tab.dataset.value } }));
     }
+    list.fl = {
+      get value() { return selected().dataset.value; },
+      set: (value) => choose(tabs.find((t) => t.dataset.value === String(value)), true),
+    };
 
     liquid.set(rectOf(selected()));
     syncFocus();
@@ -129,7 +137,7 @@
         choose(next);
       });
     });
-    addEventListener('resize', () => liquid.set(rectOf(selected())));
+    new ResizeObserver(() => liquid.set(rectOf(selected()))).observe(list);
   }
 
   function setupDropdown(root) {
@@ -237,14 +245,15 @@
 
     const thumbX = () => THUMB / 2 + (value / 100) * (slider.clientWidth - THUMB);
 
-    function setValue(next) {
+    function setValue(next, quiet) {
       const clamped = Math.round(Math.max(0, Math.min(100, next)));
       if (clamped === value && label.textContent) return;
       value = clamped;
       slider.setAttribute('aria-valuenow', String(value));
       label.textContent = value;
-      slider.dispatchEvent(new CustomEvent('input', { bubbles: true, detail: { value } }));
+      if (!quiet) slider.dispatchEvent(new CustomEvent('input', { bubbles: true, detail: { value } }));
     }
+    slider.fl = { get value() { return value; }, set(next) { setValue(next, true); kick(); } };
 
     function draw() {
       const x = thumbX();
@@ -649,7 +658,7 @@
     };
   }
 
-  function pointerDrag(el, { onStart, onMove, onEnd, threshold = 4, axis, ignore = 'button, a, input, select, textarea' }) {
+  function pointerDrag(el, { onStart, onMove, onEnd, threshold = 4, axis, capture = false, ignore = 'button, a, input, select, textarea' }) {
     let down = null;
     let swallowClick = false;
     el.addEventListener('click', (event) => {
@@ -661,6 +670,8 @@
     el.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || (ignore && event.target.closest(ignore) && event.target.closest(ignore) !== el)) return;
       down = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp, vx: 0, vy: 0, started: false };
+      // Catch fast flicks that leave the element before the drag starts
+      if (capture) el.setPointerCapture(event.pointerId);
     });
 
     el.addEventListener('pointermove', (event) => {
@@ -1344,6 +1355,1411 @@
     draw();
   }
 
+  // Editor controls
+
+  const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+  const decimalsOf = (step) => (String(step).split('.')[1] || '').length;
+  const emit = (el, type, detail) => el.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
+
+  // Small maths in number fields, like "120+24" (digits and + - * / ( ) only)
+  function readNumber(text) {
+    const clean = String(text).replace(/[^\d.+\-*/()\s]/g, '');
+    if (!clean.trim()) return NaN;
+    try { return Number(Function(`"use strict";return (${clean})`)()); } catch { return NaN; }
+  }
+
+  function setupScrub(field) {
+    const input = field.querySelector('input') || element('input', '', field);
+    input.classList.add('fl-scrub-input');
+    input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const has = (key) => field.dataset[key] !== undefined && field.dataset[key] !== '';
+    const min = has('min') ? Number(field.dataset.min) : -Infinity;
+    const max = has('max') ? Number(field.dataset.max) : Infinity;
+    const step = Number(field.dataset.step || 1);
+    const places = decimalsOf(step);
+    if (field.dataset.unit && !field.querySelector('.fl-scrub-unit')) element('span', 'fl-scrub-unit', field, field.dataset.unit);
+    const goo = element('span', 'fl-scrub-goo');
+    goo.setAttribute('aria-hidden', 'true');
+    const blob = element('span', '', goo);
+    field.prepend(goo);
+    const label = field.querySelector('.fl-scrub-label');
+    if (label) input.setAttribute('aria-label', label.getAttribute('title') || label.textContent);
+
+    let value = Number(field.dataset.value ?? input.value) || 0;
+    const show = () => { input.value = value.toFixed(places); };
+
+    function set(next, quiet) {
+      if (!Number.isFinite(next)) { show(); return; }
+      const rounded = Number((Math.round(clampTo(next, min, max) / step) * step).toFixed(places));
+      const changed = rounded !== value;
+      value = rounded;
+      field.dataset.value = String(value);
+      show();
+      if (changed && !quiet) emit(field, 'input', { value });
+    }
+
+    let down = null;
+    field.addEventListener('mousedown', (event) => {
+      if (document.activeElement !== input) event.preventDefault();
+    });
+    field.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || document.activeElement === input) return;
+      down = { x: event.clientX, start: value, moved: false, lastX: event.clientX };
+      try { field.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
+    });
+    field.addEventListener('pointermove', (event) => {
+      if (!down) return;
+      const dx = event.clientX - down.x;
+      if (!down.moved && Math.abs(dx) < 3) return;
+      if (!down.moved) {
+        down.moved = true;
+        field.classList.add('is-scrubbing');
+        document.documentElement.classList.add('fl-is-scrubbing');
+      }
+      const speed = event.shiftKey ? 10 : event.altKey ? 0.1 : 1;
+      down.start += ((event.clientX - down.lastX) / 2) * step * speed;
+      down.lastX = event.clientX;
+      set(down.start);
+      const lean = clampTo((event.movementX || 0) * 1.5, -8, 8);
+      blob.style.translate = `${lean}px 0`;
+      blob.style.scale = `${1 + Math.abs(lean) * 0.01} ${1 - Math.abs(lean) * 0.02}`;
+    });
+    const release = () => {
+      if (!down) return;
+      const was = down;
+      down = null;
+      field.classList.remove('is-scrubbing');
+      document.documentElement.classList.remove('fl-is-scrubbing');
+      blob.style.translate = '';
+      blob.style.scale = '';
+      if (was.moved) emit(field, 'change', { value });
+      else { input.focus(); input.select(); }
+    };
+    field.addEventListener('pointerup', release);
+    field.addEventListener('pointercancel', release);
+
+    input.addEventListener('keydown', (event) => {
+      const dir = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+      if (dir) {
+        event.preventDefault();
+        set(value + dir * step * (event.shiftKey ? 10 : 1));
+      } else if (event.key === 'Enter') {
+        set(readNumber(input.value));
+        input.select();
+      } else if (event.key === 'Escape') {
+        show();
+        input.blur();
+      }
+    });
+    input.addEventListener('blur', () => { set(readNumber(input.value)); emit(field, 'change', { value }); });
+
+    field.fl = { get value() { return value; }, set: (v) => set(v, true) };
+    show();
+  }
+
+  function makeScrub(parent, { label = '', value = 0, min, max, step = 1, unit = '', className = '', title = '' } = {}) {
+    const field = element('label', `fl-scrub ${className}`.trim(), parent);
+    if (label) {
+      const tag = element('span', 'fl-scrub-label', field, label);
+      if (title) tag.title = title;
+    }
+    element('input', '', field);
+    Object.assign(field.dataset, { value: String(value), step: String(step), unit });
+    if (min !== undefined) field.dataset.min = String(min);
+    if (max !== undefined) field.dataset.max = String(max);
+    setupScrub(field);
+    field.dataset.flscrub = '1';
+    return field;
+  }
+
+  // Colour maths
+  function hsvToRgb(h, s, v) {
+    const f = (n) => {
+      const k = (n + h / 60) % 6;
+      return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+    };
+    return [f(5), f(3), f(1)].map((c) => Math.round(c * 255));
+  }
+
+  function rgbToHsv(r, g, b) {
+    [r, g, b] = [r / 255, g / 255, b / 255];
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    let h = 0;
+    if (d) {
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+    }
+    return [(h * 60 + 360) % 360, max ? d / max : 0, max];
+  }
+
+  function parseHex(text) {
+    let hex = String(text).trim().replace('#', '');
+    if (hex.length === 3) hex = [...hex].map((c) => c + c).join('');
+    if (!/^[0-9a-f]{6}$/i.test(hex)) return null;
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  }
+
+  const toHex = (rgb) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+
+  function setupColor(root) {
+    const swatches = (root.dataset.swatches || '').split(/[\s,]+/).filter(Boolean);
+    root.innerHTML = `
+      <div class="fl-color-area"><span class="fl-color-thumb"></span></div>
+      <div class="fl-color-strip is-hue"><span class="fl-color-thumb"></span></div>
+      <div class="fl-color-strip is-alpha"><span class="fl-color-thumb"></span></div>
+      <div class="fl-color-row"><span class="fl-color-chip"></span><input class="fl-color-hex" aria-label="Hex colour" spellcheck="false" autocomplete="off"></div>
+      ${swatches.length ? `<div class="fl-color-swatches">${swatches.map((c) => `<button type="button" class="fl-color-swatch" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('')}</div>` : ''}`;
+    const area = root.querySelector('.fl-color-area');
+    const hue = root.querySelector('.is-hue');
+    const alphaStrip = root.querySelector('.is-alpha');
+    const [areaThumb, hueThumb, alphaThumb] = root.querySelectorAll('.fl-color-thumb');
+    const hexInput = root.querySelector('.fl-color-hex');
+    const row = root.querySelector('.fl-color-row');
+    const alphaField = makeScrub(row, { label: 'A', value: 100, min: 0, max: 100, unit: '%', title: 'Opacity' });
+
+    const start = parseHex(root.dataset.value || '#1a1a1a') || [26, 26, 26];
+    let [h, s, v] = rgbToHsv(...start);
+    let a = 1;
+
+    const hex = () => toHex(hsvToRgb(h, s, v));
+    const css = () => {
+      const [r, g, b] = hsvToRgb(h, s, v);
+      return a >= 1 ? hex() : `rgb(${r} ${g} ${b} / ${Number(a.toFixed(2))})`;
+    };
+
+    function paint(skipHex) {
+      root.style.setProperty('--hue', `hsl(${h} 100% 50%)`);
+      root.style.setProperty('--solid', hex());
+      root.style.setProperty('--value', css());
+      areaThumb.style.left = `${s * 100}%`;
+      areaThumb.style.top = `${(1 - v) * 100}%`;
+      hueThumb.style.left = `${(h / 360) * 100}%`;
+      alphaThumb.style.left = `${a * 100}%`;
+      if (!skipHex) hexInput.value = hex().slice(1).toUpperCase();
+      alphaField.fl.set(Math.round(a * 100));
+      root.querySelectorAll('.fl-color-swatch').forEach((b) => b.classList.toggle('is-on', b.dataset.c.toLowerCase() === hex()));
+      root.dataset.value = hex();
+    }
+    const changed = (skipHex) => { paint(skipHex); emit(root, 'input', { hex: hex(), alpha: a, css: css() }); };
+
+    function track(el, thumb, onPoint) {
+      el.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        el.setPointerCapture(event.pointerId);
+        thumb.classList.add('is-held');
+        const at = (e) => {
+          const box = el.getBoundingClientRect();
+          onPoint(clampTo((e.clientX - box.left) / box.width, 0, 1), clampTo((e.clientY - box.top) / box.height, 0, 1));
+          changed();
+        };
+        at(event);
+        const move = (e) => at(e);
+        const up = () => {
+          thumb.classList.remove('is-held');
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          emit(root, 'change', { hex: hex(), alpha: a, css: css() });
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      });
+    }
+    track(area, areaThumb, (x, y) => { s = x; v = 1 - y; });
+    track(hue, hueThumb, (x) => { h = x * 359.9; });
+    track(alphaStrip, alphaThumb, (x) => { a = Math.round(x * 100) / 100; });
+
+    hexInput.addEventListener('input', () => {
+      const rgb = parseHex(hexInput.value);
+      if (rgb) { [h, s, v] = rgbToHsv(...rgb); changed(true); }
+    });
+    hexInput.addEventListener('blur', () => paint());
+    alphaField.addEventListener('input', (e) => { a = e.detail.value / 100; changed(); });
+    root.addEventListener('click', (event) => {
+      const sw = event.target.closest('.fl-color-swatch');
+      if (!sw) return;
+      [h, s, v] = rgbToHsv(...parseHex(sw.dataset.c));
+      changed();
+    });
+
+    root.fl = {
+      get value() { return { hex: hex(), alpha: a, css: css() }; },
+      set(color, alpha = 1) {
+        const rgb = parseHex(color);
+        if (rgb) [h, s, v] = rgbToHsv(...rgb);
+        a = alpha;
+        paint();
+      },
+    };
+    paint();
+  }
+
+  // 3 by 3 reference point
+  const ANCHORS = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
+  const ANCHOR_NAMES = { tl: 'Top left', t: 'Top', tr: 'Top right', l: 'Left', c: 'Centre', r: 'Right', bl: 'Bottom left', b: 'Bottom', br: 'Bottom right' };
+
+  function setupAnchor(grid) {
+    grid.setAttribute('role', 'radiogroup');
+    if (!grid.querySelector('button')) {
+      grid.innerHTML = ANCHORS.map((k) => `<button type="button" data-anchor="${k}" aria-label="${ANCHOR_NAMES[k]}"></button>`).join('');
+    }
+    const cells = [...grid.querySelectorAll('button')];
+    const liquid = liquidLayer(grid);
+    let current = grid.dataset.value || 'c';
+    const dot = (cell) => ({ x: cell.offsetLeft + cell.offsetWidth / 2 - 5, y: cell.offsetTop + cell.offsetHeight / 2 - 5, w: 10, h: 10 });
+    const cellOf = (k) => cells.find((c) => c.dataset.anchor === k);
+
+    function sync() {
+      cells.forEach((c) => {
+        c.setAttribute('role', 'radio');
+        c.setAttribute('aria-checked', String(c.dataset.anchor === current));
+        c.tabIndex = c.dataset.anchor === current ? 0 : -1;
+      });
+    }
+
+    function choose(k, quiet) {
+      if (!cellOf(k)) return;
+      const moved = k !== current;
+      current = k;
+      grid.dataset.value = k;
+      sync();
+      liquid.pour(dot(cellOf(k)), { intensity: 0.8 });
+      if (moved && !quiet) emit(grid, 'change', { value: k });
+    }
+
+    cells.forEach((cell, i) => {
+      cell.addEventListener('click', () => choose(cell.dataset.anchor));
+      cell.addEventListener('keydown', (event) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = cells[clampTo(i + step, 0, 8)];
+        next.focus();
+        choose(next.dataset.anchor);
+      });
+    });
+    sync();
+    liquid.set(dot(cellOf(current)));
+    grid.fl = { get value() { return current; }, set: (k) => choose(k, true) };
+  }
+
+  // Angle dial with a number beside it
+  function setupDial(root) {
+    const face = element('div', 'fl-dial-face', root);
+    face.tabIndex = 0;
+    face.setAttribute('role', 'slider');
+    face.setAttribute('aria-label', root.dataset.label || 'Angle');
+    face.setAttribute('aria-valuemin', '-180');
+    face.setAttribute('aria-valuemax', '180');
+    const hand = element('span', 'fl-dial-hand', face);
+    const field = makeScrub(root, { label: root.dataset.short || '∠', value: Number(root.dataset.value || 0), min: -180, max: 180, step: 1, unit: '°', title: 'Angle' });
+    let value = Number(root.dataset.value || 0);
+
+    function set(next, quiet) {
+      value = Math.round(((next + 540) % 360) - 180);
+      if (value === -180) value = 180;
+      hand.style.rotate = `${value}deg`;
+      face.setAttribute('aria-valuenow', String(value));
+      root.dataset.value = String(value);
+      field.fl.set(value);
+      if (!quiet) emit(root, 'input', { value });
+    }
+
+    face.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      face.setPointerCapture(event.pointerId);
+      face.classList.add('is-turning');
+      const at = (e) => {
+        const box = face.getBoundingClientRect();
+        let deg = (Math.atan2(e.clientY - box.top - box.height / 2, e.clientX - box.left - box.width / 2) * 180) / Math.PI + 90;
+        deg = ((deg + 540) % 360) - 180;
+        const snap = Math.round(deg / 15) * 15;
+        if (e.shiftKey || Math.abs(deg - snap) < 4) deg = snap;
+        set(deg);
+      };
+      at(event);
+      const move = (e) => at(e);
+      const up = () => {
+        face.classList.remove('is-turning');
+        face.removeEventListener('pointermove', move);
+        face.removeEventListener('pointerup', up);
+        emit(root, 'change', { value });
+      };
+      face.addEventListener('pointermove', move);
+      face.addEventListener('pointerup', up);
+    });
+    face.addEventListener('dblclick', () => set(0));
+    face.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      set(value + step * (event.shiftKey ? 15 : 1));
+    });
+    field.addEventListener('input', (e) => { e.stopPropagation(); set(e.detail.value); });
+    root.fl = { get value() { return value; }, set: (v) => set(v, true) };
+    set(value, true);
+  }
+
+  // Box model: margin ring around a padding ring
+  function setupBox(root) {
+    const read = (key) => (root.dataset[key] || '0 0 0 0').split(/\s+/).map(Number);
+    const state = { margin: read('margin'), padding: read('padding') };
+    const SIDES = ['t', 'r', 'b', 'l'];
+    const NAMES = ['Top', 'Right', 'Bottom', 'Left'];
+    root.innerHTML = '';
+    let linked = false;
+    const fields = {};
+
+    function ring(name, parent) {
+      const el = element('div', `fl-box-ring is-${name}`, parent);
+      element('span', 'fl-box-tag', el, name === 'margin' ? 'Margin' : 'Padding');
+      SIDES.forEach((side) => element('span', `fl-box-band is-${side}`, el));
+      fields[name] = SIDES.map((side, i) => {
+        const f = makeScrub(el, { value: state[name][i], min: name === 'margin' ? -200 : 0, max: 400, className: `fl-scrub--bare fl-box-${side}`, title: `${name} ${NAMES[i]}` });
+        f.querySelector('input').setAttribute('aria-label', `${name === 'margin' ? 'Margin' : 'Padding'} ${NAMES[i].toLowerCase()}`);
+        f.addEventListener('pointerenter', () => el.classList.add(`is-hot-${side}`));
+        f.addEventListener('pointerleave', () => { if (!f.classList.contains('is-scrubbing')) el.classList.remove(`is-hot-${side}`); });
+        f.addEventListener('change', () => { if (!f.matches(':hover')) el.classList.remove(`is-hot-${side}`); });
+        f.addEventListener('input', (e) => {
+          e.stopPropagation();
+          const all = linked && name === 'padding';
+          state[name] = state[name].map((v, j) => (all || j === i ? e.detail.value : v));
+          if (all) fields[name].forEach((g, j) => { if (j !== i) g.fl.set(e.detail.value); });
+          emit(root, 'input', { margin: [...state.margin], padding: [...state.padding], ring: name, side: SIDES[i] });
+        });
+        return f;
+      });
+      return el;
+    }
+
+    const outer = ring('margin', root);
+    const inner = ring('padding', outer);
+    const core = element('button', 'fl-box-core', inner);
+    core.type = 'button';
+    core.setAttribute('aria-pressed', 'false');
+    core.setAttribute('aria-label', 'Same padding on every side');
+    core.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+    core.addEventListener('click', () => {
+      linked = !linked;
+      core.setAttribute('aria-pressed', String(linked));
+      if (linked) {
+        const v = state.padding[0];
+        state.padding = [v, v, v, v];
+        fields.padding.forEach((f) => f.fl.set(v));
+        emit(root, 'input', { margin: [...state.margin], padding: [...state.padding], ring: 'padding', side: 'all' });
+      }
+    });
+
+    root.fl = {
+      get value() { return { margin: [...state.margin], padding: [...state.padding] }; },
+      set({ margin, padding }) {
+        if (margin) { state.margin = [...margin]; fields.margin.forEach((f, i) => f.fl.set(margin[i])); }
+        if (padding) { state.padding = [...padding]; fields.padding.forEach((f, i) => f.fl.set(padding[i])); }
+      },
+    };
+  }
+
+  // Collapsible panel section
+  function setupSection(section) {
+    const head = section.querySelector('.fl-section-head');
+    const body = section.querySelector('.fl-section-body');
+    if (!head || !body) return;
+    if (!head.querySelector('svg')) head.insertAdjacentHTML('beforeend', ICONS.chevron);
+    const inner = element('div', 'fl-section-inner');
+    inner.append(...body.childNodes);
+    body.append(inner);
+    const clip = element('div', 'fl-section-clip');
+    clip.append(...section.childNodes);
+    section.append(clip);
+    const open = (yes) => {
+      head.setAttribute('aria-expanded', String(yes));
+      section.classList.toggle('is-closed', !yes);
+      body.inert = !yes;
+    };
+    open(head.getAttribute('aria-expanded') !== 'false');
+    head.addEventListener('click', () => open(section.classList.contains('is-closed')));
+    section.fl = { open, show: (yes) => { section.classList.toggle('is-gone', !yes); section.inert = !yes; } };
+  }
+
+  // Layers tree
+  const TREE_ICONS = {
+    page: '<path d="M7 3h7l4 4v14H7z M14 3v4h4"/>',
+    section: '<path d="M4 5h16v14H4z M4 10h16"/>',
+    group: '<path d="M4 4h7v7H4z M13 13h7v7h-7z M13 4h7v7h-7z"/>',
+    text: '<path d="M6 6h12M12 6v13"/>',
+    heading: '<path d="M6 5v14M18 5v14M6 12h12"/>',
+    image: '<path d="M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4"/>',
+    button: '<path d="M4 8h16v8H4z M9 12h6"/>',
+    card: '<path d="M5 4h14v16H5z M8 9h8M8 13h5"/>',
+    nav: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+    version: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+    published: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+  };
+
+  function setupTree(tree) {
+    tree.setAttribute('role', 'tree');
+    const liquid = liquidLayer(tree);
+    const rows = [];
+    let selected = null;
+
+    function build(list, depth) {
+      [...list.children].forEach((li) => {
+        const kids = li.querySelector(':scope > ul');
+        const name = li.dataset.name || [...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+        [...li.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
+        li.setAttribute('role', 'treeitem');
+        const row = element('div', 'fl-tree-row');
+        row.style.setProperty('--depth', depth);
+        row.innerHTML = `
+          <button type="button" class="fl-tree-caret" tabindex="-1" aria-label="Expand" ${kids ? '' : 'hidden'}>${ICONS.chevron}</button>
+          <svg class="fl-tree-icon" viewBox="0 0 24 24" aria-hidden="true">${TREE_ICONS[li.dataset.kind] || TREE_ICONS.group}</svg>
+          <span class="fl-tree-name"></span>
+          <button type="button" class="fl-tree-eye" tabindex="-1" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/><path class="fl-tree-slash" d="M4 4l16 16"/></svg></button>`;
+        row.querySelector('.fl-tree-name').textContent = name;
+        if (li.dataset.note) element('span', 'fl-tree-note', row).textContent = li.dataset.note;
+        if (tree.hasAttribute('data-no-eye')) row.querySelector('.fl-tree-eye').hidden = true;
+        li.prepend(row);
+        const item = { li, row, id: li.dataset.id || name, kids: null, depth };
+        li._item = item;
+        rows.push(item);
+        if (kids) {
+          const wrap = element('div', 'fl-tree-kids');
+          kids.setAttribute('role', 'group');
+          li.insertBefore(wrap, kids);
+          wrap.append(kids);
+          item.kids = wrap;
+          const open = li.dataset.open !== 'false';
+          li.setAttribute('aria-expanded', String(open));
+          build(kids, depth + 1);
+        }
+      });
+    }
+    build(tree, 0);
+
+    const visible = (item) => {
+      for (let li = item.li.parentElement.closest('li'); li && tree.contains(li); li = li.parentElement.closest('li')) {
+        if (li.getAttribute('aria-expanded') === 'false') return li._item;
+      }
+      return item;
+    };
+    const rowRect = (item) => {
+      const r = visible(item).row;
+      let y = 0;
+      for (let n = r; n && n !== tree; n = n.offsetParent) y += n.offsetTop;
+      return { x: 0, y, w: tree.clientWidth, h: r.offsetHeight };
+    };
+    const syncFocus = () => rows.forEach((it) => { it.row.tabIndex = it === (selected || rows[0]) ? 0 : -1; });
+
+    function select(item, quiet, instant) {
+      if (!item) return;
+      const had = selected;
+      selected = item;
+      rows.forEach((it) => it.li.setAttribute('aria-selected', String(it === item)));
+      syncFocus();
+      if (!had || instant) liquid.set(rowRect(item));
+      else liquid.pour(rowRect(item), { intensity: 0.5 });
+      if (!quiet) emit(tree, 'select', { id: item.id, el: item.li });
+    }
+
+    function toggle(item, open = item.li.getAttribute('aria-expanded') === 'false') {
+      if (!item.kids) return;
+      item.li.setAttribute('aria-expanded', String(open));
+      item.row.querySelector('.fl-tree-caret').setAttribute('aria-label', open ? 'Collapse' : 'Expand');
+    }
+
+    rows.forEach((item) => {
+      item.row.addEventListener('click', (event) => {
+        if (event.target.closest('.fl-tree-caret')) { toggle(item); return; }
+        if (event.target.closest('.fl-tree-eye')) {
+          const hidden = item.li.classList.toggle('is-hidden');
+          emit(tree, 'visibility', { id: item.id, visible: !hidden });
+          return;
+        }
+        select(item);
+      });
+      item.row.addEventListener('dblclick', (event) => { if (!event.target.closest('button')) toggle(item); });
+      item.row.addEventListener('keydown', (event) => {
+        const list = rows.filter((it) => visible(it) === it);
+        const at = list.indexOf(item);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const next = list[clampTo(at + (event.key === 'ArrowDown' ? 1 : -1), 0, list.length - 1)];
+          next.row.focus();
+          select(next);
+        } else if (event.key === 'ArrowRight') toggle(item, true);
+        else if (event.key === 'ArrowLeft') toggle(item, false);
+        else return;
+        event.preventDefault();
+      });
+    });
+
+    // Keep the highlight on its row while branches open and close
+    new ResizeObserver(() => { if (selected) liquid.set(rowRect(selected)); }).observe(tree);
+    tree.addEventListener('transitionend', () => { if (selected) liquid.set(rowRect(selected)); });
+
+    syncFocus();
+    tree.fl = {
+      select(id, quiet = true) {
+        const item = rows.find((it) => it.id === id);
+        if (!item) return;
+        for (let li = item.li.parentElement.closest('li'); li && tree.contains(li); li = li.parentElement.closest('li')) toggle(li._item, true);
+        select(item, quiet);
+      },
+      clear() {
+        selected = null;
+        rows.forEach((it) => it.li.setAttribute('aria-selected', 'false'));
+        liquid.set({ x: tree.clientWidth / 2, y: 0, w: 0, h: 0 });
+      },
+    };
+  }
+
+  // Tool rail: one tool pressed at a time
+  function setupTools(bar) {
+    bar.setAttribute('role', 'toolbar');
+    const tools = [...bar.querySelectorAll('.fl-tool')];
+    const liquid = liquidLayer(bar);
+    const current = () => tools.find((t) => t.getAttribute('aria-pressed') === 'true') || tools[0];
+    tools.forEach((t) => t.setAttribute('aria-pressed', String(t === current())));
+    const syncFocus = () => tools.forEach((t) => { t.tabIndex = t === current() ? 0 : -1; });
+
+    function choose(tool, quiet) {
+      if (tool === current()) return;
+      tools.forEach((t) => t.setAttribute('aria-pressed', String(t === tool)));
+      syncFocus();
+      liquid.pour(rectOf(tool), { intensity: 0.7 });
+      if (!quiet) emit(bar, 'change', { tool: tool.dataset.tool });
+    }
+
+    tools.forEach((tool, i) => {
+      tool.addEventListener('click', () => choose(tool));
+      tool.addEventListener('keydown', (event) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = tools[(i + step + tools.length) % tools.length];
+        next.focus();
+        choose(next);
+      });
+    });
+    syncFocus();
+    const resync = () => liquid.set(rectOf(current()));
+    resync();
+    new ResizeObserver(resync).observe(bar);
+    bar.fl = { get value() { return current().dataset.tool; }, set: (name) => choose(tools.find((t) => t.dataset.tool === name), true) };
+  }
+
+  // Context menu that blooms out of the pointer
+  let menuParts = null;
+  let openMenuEl = null;
+
+  function menuLayer() {
+    if (menuParts) return menuParts;
+    const goo = element('div', 'fl-menu-goo', document.body);
+    goo.setAttribute('aria-hidden', 'true');
+    menuParts = { goo, shape: element('span', '', goo) };
+    return menuParts;
+  }
+
+  function setupMenu(menu) {
+    menu.setAttribute('role', 'menu');
+    menu.classList.add('fl-on-surface');
+    menu.hidden = true;
+    const items = () => [...menu.querySelectorAll('.fl-option:not([disabled])')];
+    items().forEach((o) => { o.setAttribute('role', 'menuitem'); o.tabIndex = -1; });
+    menu._liquid = liquidLayer(menu);
+    [...menu.children].forEach((child, i) => child.style.setProperty('--i', i));
+    menu.addEventListener('pointerover', (event) => {
+      const option = event.target.closest('.fl-option');
+      if (option && !option.disabled) { option.focus({ preventScroll: true }); menu._liquid.pour(rectOf(option), { intensity: 0.3 }); }
+    });
+    menu.addEventListener('click', (event) => {
+      const option = event.target.closest('.fl-option');
+      if (!option || option.disabled) return;
+      emit(menu, 'select', { action: option.dataset.action, item: option });
+      closeMenu();
+    });
+    menu.addEventListener('keydown', (event) => {
+      const list = items();
+      const at = list.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const next = list[(at + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
+        next.focus();
+        menu._liquid.pour(rectOf(next), { intensity: 0.3 });
+      } else if (event.key === 'Enter' || event.key === ' ') document.activeElement.click();
+      else if (event.key === 'Escape' || event.key === 'Tab') closeMenu();
+      else return;
+      event.preventDefault();
+    });
+  }
+
+  function openMenu(menu, x, y) {
+    if (openMenuEl) closeMenu(true);
+    const { goo, shape } = menuLayer();
+    menu.hidden = false;
+    menu.classList.remove('is-open');
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const left = x + w + 8 > viewWidth() ? x - w : x;
+    const top = y + h + 8 > viewHeight() ? Math.max(8, y - h) : y;
+    menu.style.translate = `${left}px ${top}px`;
+    goo.classList.add('is-on');
+    shape.style.transition = 'none';
+    place(shape, { x: x - 7, y: y - 7, w: 14, h: 14 });
+    shape.style.borderRadius = '999px';
+    commit(shape);
+    shape.style.transition = '';
+    place(shape, { x: left, y: top, w, h });
+    shape.style.borderRadius = '18px';
+    menu._liquid.set({ x: w / 2, y: 0, w: 0, h: 0 });
+    requestAnimationFrame(() => menu.classList.add('is-open'));
+    openMenuEl = menu;
+    menu._return = document.activeElement;
+    setTimeout(() => menu.focus({ preventScroll: true }), 0);
+    menu.tabIndex = -1;
+  }
+
+  function closeMenu(instant) {
+    const menu = openMenuEl;
+    if (!menu) return;
+    openMenuEl = null;
+    const { goo, shape } = menuLayer();
+    menu.classList.remove('is-open');
+    const box = menu.getBoundingClientRect();
+    place(shape, { x: box.left + box.width / 2 - 7, y: box.top + 10, w: 14, h: 14 });
+    shape.style.borderRadius = '999px';
+    const done = () => { if (openMenuEl !== menu) { menu.hidden = true; goo.classList.remove('is-on'); } };
+    if (instant) done(); else setTimeout(done, 220);
+    menu._return?.focus?.({ preventScroll: true });
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (openMenuEl && !openMenuEl.contains(event.target)) closeMenu();
+  }, true);
+  addEventListener('blur', () => closeMenu(true));
+
+  // Dock panels: tile the edges of the window with no gaps, or float.
+  // Each edge is a strip. Panels in a strip share its length, the strip's inner edge and the seams
+  // between panels can be dragged, and a carried panel makes room for itself as it nears a strip.
+  const docks = [];
+  const EDGES = ['top', 'right', 'bottom', 'left'];
+  const DOCK_REACH = 90;
+  const DOCK_RADIUS = 18;
+  const DOCK_HEAD = 42;
+  const DOCK_FOLD_H = 30;
+  const DOCK_MIN = { v: 140, h: 220 };
+  const stripSize = {};
+  let dockParts = null;
+  let dockFrame = 0;
+  let carry = null;
+  let published = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  const isAcross = (edge) => edge === 'top' || edge === 'bottom';
+  const orientFor = (d) => (d.edge ? (isAcross(d.edge) ? 'h' : 'v') : d.el.dataset.floatOrient || 'v');
+
+  function dockLayer() {
+    if (dockParts) return dockParts;
+    const goo = element('div', 'fl-dock-goo', document.body);
+    goo.setAttribute('aria-hidden', 'true');
+    EDGES.forEach((edge) => element('span', `fl-dock-rim is-${edge}`, goo));
+    const handles = element('div', 'fl-dock-handles', document.body);
+    dockParts = { goo, handles, edgeHandles: {}, seams: [] };
+    EDGES.forEach((edge) => {
+      const h = element('div', `fl-dock-resize is-${edge}`, handles);
+      dockParts.edgeHandles[edge] = h;
+      resizeDrag(h, (start, dx, dy) => {
+        const sign = edge === 'left' || edge === 'top' ? 1 : -1;
+        const delta = (isAcross(edge) ? dy : dx) * sign;
+        const limit = (isAcross(edge) ? viewHeight() : viewWidth()) * 0.5;
+        stripSize[edge] = clampTo(start + delta, isAcross(edge) ? 44 : 180, limit);
+        layoutDocks();
+      }, () => published[edge]);
+    });
+    return dockParts;
+  }
+
+  // Drag helper for resize handles: start value, then deltas
+  function resizeDrag(handle, onMove, startValue) {
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      handle.classList.add('is-held');
+      document.documentElement.classList.add('fl-is-resizing');
+      const x0 = event.clientX;
+      const y0 = event.clientY;
+      const start = startValue();
+      const move = (e) => onMove(start, e.clientX - x0, e.clientY - y0);
+      const up = () => {
+        handle.classList.remove('is-held');
+        document.documentElement.classList.remove('fl-is-resizing');
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+  }
+
+  function measureDock(d, orient) {
+    const el = d.el;
+    const keep = [el.dataset.orient, el.style.width, el.style.height];
+    el.dataset.orient = orient;
+    el.style.width = orient === 'v' ? `${d.size}px` : 'max-content';
+    el.style.height = 'max-content';
+    const size = { w: el.offsetWidth, h: el.offsetHeight };
+    [el.dataset.orient, el.style.width, el.style.height] = keep;
+    return size;
+  }
+
+  const insets = () => ({ ...published });
+
+  // Share a strip's length between its panels by weight, never below each one's minimum
+  function share(list, length, orient) {
+    const folded = (d) => d.folded && d.el.querySelector('.fl-dock-head');
+    const foldSize = orient === 'v' ? DOCK_HEAD : DOCK_FOLD_H;
+    const open = list.filter((d) => !folded(d));
+    let room = length - (list.length - open.length) * foldSize;
+    const out = new Map(list.filter(folded).map((d) => [d, foldSize]));
+    let pool = [...open];
+    const min = (d) => Math.min(Number(d.el.dataset.min) || DOCK_MIN[orient], room / Math.max(1, open.length));
+    for (let guard = 0; guard < 6 && pool.length; guard++) {
+      const total = pool.reduce((sum, d) => sum + d.weight, 0) || 1;
+      const short = pool.filter((d) => (room * d.weight) / total < min(d));
+      if (!short.length) {
+        pool.forEach((d) => out.set(d, (room * d.weight) / total));
+        break;
+      }
+      short.forEach((d) => { out.set(d, min(d)); room -= min(d); });
+      pool = pool.filter((d) => !short.includes(d));
+    }
+    return out;
+  }
+
+  function layoutDocks() {
+    const parts = dockLayer();
+    const W = viewWidth();
+    const H = viewHeight();
+    const visible = (d) => !d.el.hidden;
+    const strips = {};
+    EDGES.forEach((edge) => {
+      const list = docks.filter((d) => d.edge === edge && visible(d) && d !== carry?.d).sort((a, b) => a.order - b.order);
+      if (carry?.edge === edge) list.splice(carry.index, 0, carry.d);
+      strips[edge] = list;
+    });
+
+    // Cross size of each strip
+    const cross = {};
+    EDGES.forEach((edge) => {
+      const list = strips[edge];
+      if (!list.length) { cross[edge] = 0; return; }
+      if (stripSize[edge]) { cross[edge] = stripSize[edge]; return; }
+      if (isAcross(edge)) {
+        const tallest = Math.max(...list.map((d) => (d.folded ? 0 : measureDock(d, 'h').h)));
+        cross[edge] = clampTo(tallest, 44, H * 0.45);
+      } else {
+        cross[edge] = Math.max(...list.map((d) => d.size));
+      }
+    });
+
+    // Place docked panels edge to edge: top and bottom span the width, sides fill between them
+    EDGES.forEach((edge) => {
+      const list = strips[edge];
+      if (!list.length) return;
+      const across = isAcross(edge);
+      const start = across ? 0 : cross.top;
+      const end = across ? W : H - cross.bottom;
+      const lengths = share(list, end - start, across ? 'h' : 'v');
+      let at = start;
+      list.forEach((d, i) => {
+        const len = lengths.get(d);
+        const c = cross[edge];
+        d.slot = across
+          ? { x: at, y: edge === 'top' ? 0 : H - c, w: len, h: c }
+          : { x: edge === 'left' ? 0 : W - c, y: at, w: c, h: len };
+        d.seam = i > 0;
+        at += len;
+      });
+    });
+
+    // Floating panels keep their own size
+    docks.forEach((d) => {
+      if (d.edge || !visible(d) || d === carry?.d) return;
+      const n = d.floatSize || measureDock(d, orientFor(d));
+      const w = Math.min(n.w, W - 24);
+      const h = d.folded ? DOCK_HEAD : Math.min(n.h, H - 24, d.max || Infinity);
+      d.float.x = clampTo(d.float.x, 12, W - w - 12);
+      d.float.y = clampTo(d.float.y, 12, H - h - 12);
+      d.slot = { x: d.float.x, y: d.float.y, w, h };
+    });
+
+    docks.forEach((d) => {
+      d.shape.classList.toggle('is-hidden', !visible(d));
+      if (d === carry?.d || !visible(d)) return;
+      d.el.dataset.edge = d.edge || 'float';
+      d.el.dataset.orient = orientFor(d);
+      d.el.classList.toggle('has-seam', !!d.edge && d.seam);
+      d.el.classList.toggle('is-folded', !!d.folded);
+      d.go(d.slot);
+    });
+
+    // Handles on each strip's inner edge
+    EDGES.forEach((edge) => {
+      const h = parts.edgeHandles[edge];
+      const c = cross[edge];
+      h.hidden = !strips[edge].length || !!carry;
+      if (h.hidden) return;
+      const across = isAcross(edge);
+      const r = across
+        ? { x: 0, y: edge === 'top' ? c - 4 : H - c - 4, w: W, h: 8 }
+        : { x: edge === 'left' ? c - 4 : W - c - 4, y: cross.top, w: 8, h: H - cross.top - cross.bottom };
+      place(h, r);
+    });
+
+    // Handles on the seams between panels
+    const seams = [];
+    EDGES.forEach((edge) => {
+      const list = strips[edge];
+      for (let i = 1; i < list.length; i++) seams.push([edge, list[i - 1], list[i]]);
+    });
+    while (parts.seams.length < seams.length) parts.seams.push(makeSeam());
+    parts.seams.forEach((s, i) => {
+      const pair = seams[i];
+      s.hidden = !pair || !!carry;
+      if (s.hidden) return;
+      const [edge, a, b] = pair;
+      s.pair = [edge, a, b];
+      s.className = `fl-dock-seam is-${isAcross(edge) ? 'h' : 'v'}`;
+      place(s, isAcross(edge) ? { x: b.slot.x - 4, y: b.slot.y, w: 8, h: b.slot.h } : { x: b.slot.x, y: b.slot.y - 4, w: b.slot.w, h: 8 });
+    });
+
+    // A strip of only folded panels gives its room back to the page
+    const allFolded = (edge) => strips[edge].length && strips[edge].every((d) => d.folded && d !== carry?.d);
+    docks.forEach((d) => { d.lonely = !!d.edge && allFolded(d.edge); });
+    const next = Object.fromEntries(EDGES.map((edge) => [edge, allFolded(edge) ? 0 : cross[edge]]));
+    if (EDGES.some((edge) => next[edge] !== published[edge])) {
+      published = next;
+      EDGES.forEach((edge) => document.documentElement.style.setProperty(`--fl-dock-${edge}`, `${next[edge]}px`));
+      window.dispatchEvent(new CustomEvent('fl-dockchange', { detail: insets() }));
+    }
+  }
+
+  function makeSeam() {
+    const seam = element('div', 'fl-dock-seam', dockLayer().handles);
+    let lengths = null;
+    resizeDrag(seam, (start, dx, dy) => {
+      const [edge, a, b] = seam.pair;
+      const across = isAcross(edge);
+      const key = across ? 'w' : 'h';
+      const total = lengths.a + lengths.b;
+      const min = DOCK_MIN[across ? 'h' : 'v'];
+      const la = clampTo(lengths.a + (across ? dx : dy), min, total - min);
+      docks.filter((d) => d.edge === edge).forEach((d) => { d.weight = d.slot[key]; });
+      a.weight = la;
+      b.weight = total - la;
+      layoutDocks();
+    }, () => {
+      const [edge, a, b] = seam.pair;
+      const key = isAcross(edge) ? 'w' : 'h';
+      lengths = { a: a.slot[key], b: b.slot[key] };
+      return 0;
+    });
+    return seam;
+  }
+
+  const relayout = () => { cancelAnimationFrame(dockFrame); dockFrame = requestAnimationFrame(layoutDocks); };
+
+  function setupDock(el) {
+    const { goo } = dockLayer();
+    el.classList.add('fl-on-surface');
+    const shape = element('span', 'fl-dock-shape', goo);
+    const head = el.querySelector('.fl-dock-head');
+    const d = {
+      el,
+      shape,
+      edge: EDGES.includes(el.dataset.edge) ? el.dataset.edge : null,
+      size: Number(el.dataset.size || 280),
+      max: Number(el.dataset.max || 0),
+      weight: Number(el.dataset.fill) || 1,
+      order: Number(el.dataset.order || docks.length),
+      float: { x: Number(el.dataset.x || 120), y: Number(el.dataset.y || 120) },
+      floatSize: null,
+      folded: false,
+      rect: { x: 0, y: 0, w: 0, h: 0 },
+      slot: null,
+    };
+    docks.push(d);
+
+    function draw() {
+      const r = d.rect;
+      const round = !d.edge || carry?.d === d || d.lonely ? DOCK_RADIUS : 0;
+      [el, shape].forEach((part) => {
+        part.style.translate = `${r.x}px ${r.y}px`;
+        part.style.width = `${Math.max(0, r.w)}px`;
+        part.style.height = `${Math.max(0, r.h)}px`;
+      });
+      shape.style.borderRadius = el.style.borderRadius = `${round}px`;
+    }
+    const opts = { stiffness: 560, damping: 40 };
+    const springs = ['x', 'y', 'w', 'h'].map((key) => spring(0, (v) => { d.rect[key] = v; draw(); }, opts));
+    d.go = (r, instant) => ['x', 'y', 'w', 'h'].forEach((key, i) => (instant ? springs[i].set(r[key]) : springs[i].to(r[key])));
+
+    // Fold to the title bar: double-click the head or use its button
+    if (head) {
+      const fold = element('button', 'fl-dock-fold', head.querySelector('.fl-dock-actions') || head, ICONS.chevron);
+      fold.type = 'button';
+      fold.setAttribute('aria-label', 'Fold panel');
+      const toggle = () => {
+        d.folded = !d.folded;
+        fold.setAttribute('aria-label', d.folded ? 'Unfold panel' : 'Fold panel');
+        el.querySelector('.fl-dock-body')?.toggleAttribute('inert', d.folded);
+        layoutDocks();
+      };
+      fold.addEventListener('click', toggle);
+      head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggle(); });
+      // Panels marked closable get a close button
+      if (el.hasAttribute('data-closable')) {
+        const close = element('button', 'fl-dock-close', fold.parentElement, ICONS.close);
+        close.type = 'button';
+        close.setAttribute('aria-label', 'Close panel');
+        close.addEventListener('click', () => { el.hidden = true; emit(el, 'close'); });
+      }
+    }
+
+    // Floating panels can be resized from their corner
+    const sizer = element('span', 'fl-dock-sizer', el);
+    sizer.setAttribute('aria-hidden', 'true');
+    resizeDrag(sizer, (start, dx, dy) => {
+      d.floatSize = { w: clampTo(start.w + dx, 180, viewWidth() - 24), h: clampTo(start.h + dy, 120, viewHeight() - 24) };
+      layoutDocks();
+    }, () => ({ w: d.rect.w, h: d.rect.h }));
+
+    const grip = head || el.querySelector('[data-fl-dock-grip]') || el;
+    let grab = null;
+
+    // Which strip the pointer is over, and where in it the panel would go
+    function target(x, y) {
+      const dist = { left: x, right: viewWidth() - x, top: y, bottom: viewHeight() - y };
+      let best = null;
+      EDGES.forEach((edge) => {
+        const reach = Math.max(DOCK_REACH, published[edge] + 24);
+        if (dist[edge] < reach && (!best || dist[edge] / reach < best.score)) best = { edge, score: dist[edge] / reach };
+      });
+      if (!best) return null;
+      const along = isAcross(best.edge) ? 'x' : 'y';
+      const size = along === 'x' ? 'w' : 'h';
+      const others = docks.filter((o) => o !== d && o.edge === best.edge && !o.el.hidden).sort((a, b) => a.order - b.order);
+      const p = along === 'x' ? x : y;
+      return { edge: best.edge, index: others.filter((o) => o.slot && o.slot[along] + o.slot[size] / 2 < p).length };
+    }
+
+    pointerDrag(grip, {
+      capture: true,
+      ignore: 'button:not([data-fl-dock-grip]), a, input, select, textarea, .fl-scrub, .fl-tool',
+      onStart(event) {
+        const from = { ...d.rect };
+        const n = d.floatSize || measureDock(d, d.el.dataset.floatOrient || 'v');
+        const w = Math.min(n.w, viewWidth() - 24);
+        const h = d.folded ? DOCK_HEAD : Math.min(n.h, viewHeight() * 0.7, d.max || Infinity);
+        grab = {
+          x: clampTo(event.clientX - from.x, 16, w - 16),
+          y: clampTo(event.clientY - from.y, 10, Math.min(DOCK_HEAD - 6, h - 10)),
+          w,
+          h,
+        };
+        carry = { d, edge: null, index: 0 };
+        el.classList.add('is-dragging');
+        el.classList.remove('has-seam');
+        el.dataset.edge = 'float';
+        el.dataset.orient = el.dataset.floatOrient || 'v';
+        d.go({ x: event.clientX - grab.x, y: event.clientY - grab.y, w, h });
+        layoutDocks();
+      },
+      onMove(event) {
+        d.go({ x: event.clientX - grab.x, y: event.clientY - grab.y, w: grab.w, h: grab.h });
+        const t = target(event.clientX, event.clientY);
+        if ((t?.edge || null) !== carry.edge || (t && t.index !== carry.index)) {
+          carry.edge = t?.edge || null;
+          carry.index = t?.index || 0;
+          layoutDocks();
+        }
+      },
+      onEnd(event) {
+        const t = carry.edge ? { edge: carry.edge, index: carry.index } : null;
+        carry = null;
+        el.classList.remove('is-dragging');
+        if (t) {
+          const list = docks.filter((o) => o !== d && o.edge === t.edge).sort((a, b) => a.order - b.order);
+          list.splice(t.index, 0, d);
+          list.forEach((o, i) => { o.order = i; });
+          d.edge = t.edge;
+          d.weight = Number(el.dataset.fill) || 1;
+          docks.filter((o) => o.edge === t.edge && o !== d).forEach((o) => { o.weight = Number(o.el.dataset.fill) || 1; });
+        } else {
+          d.edge = null;
+          d.float = { x: event.clientX - grab.x, y: event.clientY - grab.y };
+          d.floatSize = d.floatSize || { w: grab.w, h: grab.h };
+        }
+        layoutDocks();
+        emit(el, 'dock', { edge: d.edge || 'float' });
+      },
+    });
+
+    new MutationObserver(relayout).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    el.fl = {
+      dock(edge) { d.edge = EDGES.includes(edge) ? edge : null; layoutDocks(); },
+      fold(yes = true) { if (d.folded !== yes) head?.querySelector('.fl-dock-fold')?.click(); },
+      get edge() { return d.edge || 'float'; },
+    };
+    relayout();
+    requestAnimationFrame(() => { if (d.slot) d.go(d.slot, true); });
+  }
+
+  addEventListener('resize', relayout);
+
+  // Fluid toolbar: a square of tools that melts into whichever edge it is dropped on,
+  // the window's or a docked panel strip's, and pulls free when dragged away
+  function setupToolbar(bar) {
+    const { goo } = dockLayer();
+    bar.setAttribute('role', 'toolbar');
+    bar.classList.add('fl-on-surface');
+    const tools = [...bar.querySelectorAll('.fl-tool')];
+    const grip = element('div', 'fl-toolbar-grip', bar);
+    grip.title = 'Drag to move';
+    const liquid = liquidLayer(bar);
+    const body = element('div', 'fl-toolbar-body', goo);
+    const nub = element('div', 'fl-toolbar-nub', body);
+    element('div', 'fl-toolbar-foot', body);
+    const SIZE = 40;
+    const GAP = 4;
+    const PAD = 6;
+    const SNAP = 80;
+    const DETACH = 70;
+    const cols = Math.ceil(Math.sqrt(tools.length));
+    const lengthFor = (n) => n * SIZE + (n - 1) * GAP + PAD * 2;
+    let mode = EDGES.includes(bar.dataset.edge) ? bar.dataset.edge : 'float';
+    let along = Number(bar.dataset.along || 0.5);
+    let drag = null;
+    const ins = () => published;
+
+    const sizeFor = (m) => {
+      if (m === 'float') return { w: lengthFor(cols), h: lengthFor(Math.ceil(tools.length / cols)) };
+      return isAcross(m) ? { w: lengthFor(tools.length), h: lengthFor(1) } : { w: lengthFor(1), h: lengthFor(tools.length) };
+    };
+    const cell = (i, m) => {
+      const [c, r] = m === 'float' ? [i % cols, Math.floor(i / cols)] : isAcross(m) ? [i, 0] : [0, i];
+      return [PAD + c * (SIZE + GAP), PAD + r * (SIZE + GAP)];
+    };
+    const current = () => Math.max(0, tools.findIndex((t) => t.getAttribute('aria-pressed') === 'true'));
+    const activeRect = () => { const [x, y] = cell(current(), mode); return { x, y, w: SIZE, h: SIZE }; };
+
+    // Where a docked bar sits: against the inner face of that edge, slid along it
+    function seat(m, centerX, centerY) {
+      const { w, h } = sizeFor(m);
+      const i = ins();
+      const W = viewWidth();
+      const H = viewHeight();
+      const lo = isAcross(m) ? i.left + 12 : i.top + 12;
+      const hi = isAcross(m) ? W - i.right - 12 : H - i.bottom - 12;
+      const free = (start, len) => clampTo(start, lo, Math.max(lo, hi - len));
+      if (m === 'left') return [i.left, free(centerY - h / 2, h)];
+      if (m === 'right') return [W - i.right - w, free(centerY - h / 2, h)];
+      if (m === 'top') return [free(centerX - w / 2, w), i.top];
+      if (m === 'bottom') return [free(centerX - w / 2, w), H - i.bottom - h];
+      return [clampTo(centerX - w / 2, 12, W - w - 12), clampTo(centerY - h / 2, 12, H - h - 12)];
+    }
+    const distTo = (edge, x, y) => ({ left: x - ins().left, right: viewWidth() - ins().right - x, top: y - ins().top, bottom: viewHeight() - ins().bottom - y }[edge]);
+    const nearest = (x, y) => {
+      const [edge, dist] = EDGES.map((e) => [e, distTo(e, x, y)]).sort((a, b) => a[1] - b[1])[0];
+      return dist < SNAP ? edge : null;
+    };
+
+    const motion = {};
+    let rect = { x: 0, y: 0, w: 0, h: 0 };
+    const draw = () => {
+      [bar, body].forEach((el) => {
+        el.style.translate = `${rect.x}px ${rect.y}px`;
+        el.style.width = `${rect.w}px`;
+        el.style.height = `${rect.h}px`;
+      });
+    };
+    ['x', 'y', 'w', 'h'].forEach((key) => { motion[key] = spring(0, (v) => { rect[key] = v; draw(); }, { stiffness: 420, damping: 30 }); });
+    const go = (r, instant) => Object.entries(r).forEach(([k, v]) => (instant ? motion[k].set(v) : motion[k].to(v)));
+
+    function setMode(m) {
+      mode = m;
+      bar.dataset.mode = body.dataset.mode = m;
+      tools.forEach((t, i) => { const [x, y] = cell(i, m); t.style.translate = `${x}px ${y}px`; });
+      liquid.glide(activeRect(), 450, current() * 12);
+      const { w, h } = sizeFor(m);
+      go({ w, h });
+    }
+
+    function settle(instant) {
+      const { w, h } = sizeFor(mode);
+      const W = viewWidth();
+      const H = viewHeight();
+      const i = ins();
+      const cx = isAcross(mode) || mode === 'float' ? i.left + (W - i.left - i.right) * along : 0;
+      const cy = !isAcross(mode) || mode === 'float' ? i.top + (H - i.top - i.bottom) * along : 0;
+      const [x, y] = mode === 'float' ? [clampTo(rect.x, 12, W - w - 12), clampTo(rect.y, 12, H - h - 12)] : seat(mode, cx, cy);
+      go({ x, y }, instant);
+    }
+
+    function remember(x, y) {
+      const i = ins();
+      along = isAcross(mode)
+        ? clampTo((x - i.left) / Math.max(1, viewWidth() - i.left - i.right), 0, 1)
+        : clampTo((y - i.top) / Math.max(1, viewHeight() - i.top - i.bottom), 0, 1);
+    }
+
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      grip.setPointerCapture(event.pointerId);
+      drag = { x0: event.clientX, y0: event.clientY, moved: false, edge: null, gx: event.clientX - rect.x, gy: event.clientY - rect.y, startDist: mode === 'float' ? 0 : distTo(mode, event.clientX, event.clientY) };
+    });
+    grip.addEventListener('pointermove', (event) => {
+      if (!drag) return;
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) < 4) return;
+        drag.moved = true;
+        bar.classList.add('is-dragging');
+      }
+      if (mode !== 'float') {
+        const pull = Math.max(0, distTo(mode, event.clientX, event.clientY) - drag.startDist);
+        if (pull < DETACH) {
+          const { w, h } = sizeFor(mode);
+          let [x, y] = seat(mode, event.clientX - drag.gx + w / 2, event.clientY - drag.gy + h / 2);
+          const s = pull * 0.4;
+          if (mode === 'left') x += s;
+          if (mode === 'right') x -= s;
+          if (mode === 'top') y += s;
+          if (mode === 'bottom') y -= s;
+          go({ x, y });
+          return;
+        }
+        setMode('float');
+        drag.gx = sizeFor('float').w / 2;
+        drag.gy = 0;
+      }
+      const { w, h } = sizeFor('float');
+      go({ x: event.clientX - drag.gx, y: event.clientY - drag.gy, w, h });
+      drag.edge = nearest(event.clientX, event.clientY);
+      bar.classList.toggle('is-near', !!drag.edge);
+    });
+    const release = () => {
+      if (!drag) return;
+      const was = drag;
+      drag = null;
+      bar.classList.remove('is-dragging', 'is-near');
+      if (!was.moved) return;
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      if (mode === 'float' && was.edge) setMode(was.edge);
+      if (mode !== 'float') {
+        const [x, y] = seat(mode, cx, cy);
+        remember(x + sizeFor(mode).w / 2, y + sizeFor(mode).h / 2);
+        go({ x, y });
+      } else settle();
+      emit(bar, 'dock', { edge: mode });
+    };
+    grip.addEventListener('pointerup', release);
+    grip.addEventListener('pointercancel', release);
+
+    function choose(tool, quiet) {
+      if (!tool || tool.getAttribute('aria-pressed') === 'true') return;
+      tools.forEach((t) => t.setAttribute('aria-pressed', String(t === tool)));
+      tools.forEach((t) => { t.tabIndex = t === tool ? 0 : -1; });
+      liquid.pour(activeRect());
+      if (!quiet) emit(bar, 'change', { tool: tool.dataset.tool });
+    }
+    tools.forEach((tool, i) => {
+      tool.style.transitionDelay = `${i * 12}ms, 0s, 0s`;
+      if (!tool.hasAttribute('aria-pressed')) tool.setAttribute('aria-pressed', 'false');
+      tool.addEventListener('click', () => choose(tool));
+      tool.addEventListener('keydown', (event) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = tools[(i + step + tools.length) % tools.length];
+        next.focus();
+        choose(next);
+      });
+    });
+    tools[current()].setAttribute('aria-pressed', 'true');
+    tools.forEach((t, i) => { t.tabIndex = i === current() ? 0 : -1; });
+
+    body.hidden = bar.hidden;
+    new MutationObserver(() => { body.hidden = bar.hidden; }).observe(bar, { attributes: true, attributeFilter: ['hidden'] });
+    window.addEventListener('fl-dockchange', () => { if (!drag) settle(); });
+    addEventListener('resize', () => settle());
+    setMode(mode);
+    requestAnimationFrame(() => {
+      const { w, h } = sizeFor(mode);
+      go({ w, h }, true);
+      settle(true);
+      liquid.set(activeRect());
+    });
+    bar.fl = {
+      get value() { return tools[current()].dataset.tool; },
+      set: (name) => choose(tools.find((t) => t.dataset.tool === name), true),
+      dock(edge) { setMode(EDGES.includes(edge) ? edge : 'float'); settle(); },
+    };
+  }
+
+  // Gallery: tiles you can search, filter, pick and drag out.
+  // While a tile is carried the gallery emits `carry` with { value, x, y, phase }.
+  // Set `detail.land = { x, y, w, h }` on the end phase to fly the ghost there instead of home.
+  function setupGallery(root) {
+    const grid = root.querySelector('.fl-gallery-grid');
+    const items = () => [...grid.querySelectorAll('.fl-gallery-item')];
+    const search = root.querySelector('.fl-gallery-search');
+    const filter = root.querySelector('.fl-gallery-filter');
+    const liquid = liquidLayer(grid);
+    const draggable = root.hasAttribute('data-draggable');
+    let hovered = null;
+    let group = 'all';
+
+    // Liquid follows the pointer between tiles
+    const hoverOn = (item) => {
+      if (item === hovered) return;
+      const first = !hovered;
+      hovered = item;
+      if (!item) { grid.classList.remove('is-hovering'); return; }
+      grid.classList.add('is-hovering');
+      if (first) liquid.set(rectOf(item));
+      else liquid.glide(rectOf(item), 320);
+    };
+    grid.addEventListener('pointerover', (e) => hoverOn(e.target.closest('.fl-gallery-item')));
+    grid.addEventListener('pointerleave', () => hoverOn(null));
+
+    function applyFilter() {
+      const words = (search?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const all = items();
+      const was = new Map(all.map((i) => [i, i.classList.contains('is-gone') ? null : i.getBoundingClientRect()]));
+      all.forEach((item) => {
+        const text = `${item.textContent} ${item.dataset.keywords || ''} ${item.dataset.group || ''}`.toLowerCase();
+        const show = (group === 'all' || item.dataset.group === group) && words.every((w) => text.includes(w));
+        item.classList.toggle('is-gone', !show);
+      });
+      // Tiles that stay slide to their new spot, new ones grow in
+      all.forEach((item) => {
+        if (item.classList.contains('is-gone')) return;
+        const from = was.get(item);
+        const now = item.getBoundingClientRect();
+        const frames = from
+          ? [{ translate: `${from.left - now.left}px ${from.top - now.top}px` }, { translate: '0 0' }]
+          : [{ opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1 }];
+        if (!from || from.left !== now.left || from.top !== now.top) {
+          item.animate(frames, { duration: reducedMotion.matches ? 0 : 420, easing: 'cubic-bezier(0.2, 1.2, 0.4, 1)' });
+        }
+      });
+      root.classList.toggle('is-empty', all.every((i) => i.classList.contains('is-gone')));
+      hoverOn(null);
+    }
+    search?.addEventListener('input', applyFilter);
+    filter?.addEventListener('change', (e) => { group = e.detail.value; applyFilter(); });
+
+    function select(value, quiet) {
+      items().forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.value === value)));
+      if (!quiet) emit(root, 'pick', { value });
+    }
+
+    // Ghost that follows the pointer while carrying a tile
+    let ghost = null;
+    function lift(item, x, y) {
+      const r = item.getBoundingClientRect();
+      ghost = element('div', 'fl-gallery-ghost fl-on-surface', document.body);
+      const face = item.querySelector('.fl-gallery-preview')?.cloneNode(true);
+      if (face) ghost.append(face);
+      const w = Math.min(r.width, 220);
+      const h = Math.min(r.height * (w / r.width), 160);
+      ghost.offset = { x: w / 2, y: Math.min(h / 2, 30) };
+      ghost.size = { w, h };
+      const at = { x: r.left, y: r.top, w: r.width, h: r.height };
+      ghost.motion = ['x', 'y', 'w', 'h'].map((key) => spring(at[key], (v) => { at[key] = v; place(ghost, at); }, { stiffness: 520, damping: 34 }));
+      place(ghost, at);
+      move(x, y);
+    }
+    function move(x, y) {
+      const [mx, my, mw, mh] = ghost.motion;
+      mx.to(x - ghost.offset.x);
+      my.to(y - ghost.offset.y);
+      mw.to(ghost.size.w);
+      mh.to(ghost.size.h);
+    }
+    function drop(home, land) {
+      const g = ghost;
+      ghost = null;
+      const r = land || home.getBoundingClientRect();
+      const to = land || { x: r.left, y: r.top, w: r.width, h: r.height };
+      g.classList.add(land ? 'is-landing' : 'is-returning');
+      g.motion.forEach((m, i) => m.to([to.x, to.y, to.w, to.h][i]));
+      setTimeout(() => g.remove(), reducedMotion.matches ? 0 : 420);
+    }
+
+    items().forEach((item) => {
+      if (!item.hasAttribute('aria-pressed')) item.setAttribute('aria-pressed', 'false');
+      item.type = 'button';
+    });
+
+    grid.addEventListener('click', (e) => {
+      const item = e.target.closest('.fl-gallery-item');
+      if (!item || item.dataset.justCarried) return;
+      select(item.dataset.value);
+    });
+
+    if (draggable) {
+      let down = null;
+      grid.addEventListener('pointerdown', (e) => {
+        const item = e.target.closest('.fl-gallery-item');
+        if (!item || e.button !== 0) return;
+        down = { item, x: e.clientX, y: e.clientY, carrying: false, id: e.pointerId };
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!down || e.pointerId !== down.id) return;
+        if (!down.carrying) {
+          if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) return;
+          down.carrying = true;
+          down.item.classList.add('is-carried');
+          document.documentElement.classList.add('fl-is-carrying');
+          lift(down.item, e.clientX, e.clientY);
+          emit(root, 'carry', { value: down.item.dataset.value, x: e.clientX, y: e.clientY, phase: 'start' });
+          return;
+        }
+        move(e.clientX, e.clientY);
+        emit(root, 'carry', { value: down.item.dataset.value, x: e.clientX, y: e.clientY, phase: 'move' });
+      });
+      const end = (e) => {
+        if (!down || e.pointerId !== down.id) return;
+        const was = down;
+        down = null;
+        if (!was.carrying) return;
+        const detail = { value: was.item.dataset.value, x: e.clientX, y: e.clientY, phase: e.type === 'pointercancel' ? 'cancel' : 'end', land: null };
+        root.dispatchEvent(new CustomEvent('carry', { detail, bubbles: true }));
+        drop(was.item, detail.land);
+        was.item.classList.remove('is-carried');
+        document.documentElement.classList.remove('fl-is-carrying');
+        // the click after a carry is not a pick
+        was.item.dataset.justCarried = '1';
+        setTimeout(() => delete was.item.dataset.justCarried, 0);
+      };
+      window.addEventListener('pointerup', end);
+      window.addEventListener('pointercancel', end);
+    }
+
+    root.fl = {
+      select: (value) => select(value, true),
+      get value() { return items().find((i) => i.getAttribute('aria-pressed') === 'true')?.dataset.value; },
+      refresh: applyFilter,
+    };
+  }
+
   const setups = [
     ['.fl-switch', setupSwitch],
     ['.fl-check', setupCheck],
@@ -1364,6 +2780,18 @@
     ['.fl-float', setupFloat],
     ['.fl-swipe', setupSwipe],
     ['.fl-range', setupRange],
+    ['.fl-scrub', setupScrub],
+    ['.fl-color', setupColor],
+    ['.fl-anchor', setupAnchor],
+    ['.fl-dial', setupDial],
+    ['.fl-box', setupBox],
+    ['.fl-section', setupSection],
+    ['.fl-tree', setupTree],
+    ['.fl-tools', setupTools],
+    ['.fl-menu', setupMenu],
+    ['.fl-dock', setupDock],
+    ['.fl-toolbar', setupToolbar],
+    ['.fl-gallery', setupGallery],
   ];
 
   function init(root = document) {
@@ -1375,7 +2803,7 @@
     });
   }
 
-  window.Fluidity = { init, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump };
+  window.Fluidity = { init, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump, openMenu, closeMenu, layoutDocks, dockInsets: insets };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init());
   else init();

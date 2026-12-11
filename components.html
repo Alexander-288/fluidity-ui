@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fluidity UI · Components</title>
-  <link rel="stylesheet" href="liquid.css?v=4">
-  <link rel="stylesheet" href="fluidity.css?v=4">
-  <link rel="stylesheet" href="docs.css?v=4">
+  <link rel="stylesheet" href="liquid.css?v=12">
+  <link rel="stylesheet" href="fluidity.css?v=12">
+  <link rel="stylesheet" href="docs.css?v=12">
 </head>
 <body>
   <div class="docs">
@@ -34,6 +34,19 @@
       <a href="#bubble">Edge bubble</a>
       <a href="#swipe">Swipe to remove</a>
       <a href="#range">Range slider</a>
+      <span class="docs-nav-group">Editor controls</span>
+      <a href="#scrub">Number scrub</a>
+      <a href="#color">Colour picker</a>
+      <a href="#anchor">Reference point</a>
+      <a href="#dial">Angle dial</a>
+      <a href="#box">Spacing box</a>
+      <a href="#section">Panel section</a>
+      <a href="#tree">Layers tree</a>
+      <a href="#tools">Tool rail</a>
+      <a href="#menu">Context menu</a>
+      <a href="#dock">Dock panel</a>
+      <a href="#toolbar">Fluid toolbar</a>
+      <a href="#gallery">Gallery</a>
     </nav>
 
     <main class="docs-main">
@@ -338,6 +351,180 @@ Fluidity.bump(badge, 4);</code></pre>
         </div>
         <pre><code>&lt;div class="fl-range" aria-label="price" data-low="20" data-high="70"&gt;&lt;/div&gt;</code></pre>
       </section>
+
+      <section class="docs-section" id="scrub">
+        <h2>Number scrub</h2>
+        <p>Drag sideways anywhere on the field to change the number: Shift goes ten times faster, Alt goes slower. Click to type, and simple sums like 120+24 work. Arrow keys step.</p>
+        <div class="fl-card demo">
+          <div class="fl-fields wide">
+            <label class="fl-scrub" data-value="320" data-min="0" data-unit="px"><span class="fl-scrub-label">W</span><input></label>
+            <label class="fl-scrub" data-value="1.4" data-step="0.05" data-min="0.5" data-max="3"><span class="fl-scrub-label">LH</span><input></label>
+          </div>
+        </div>
+        <div class="fl-card fl-on-surface demo docs-dark">
+          <div class="fl-fields wide">
+            <label class="fl-scrub" data-value="24" data-min="0" data-unit="px"><span class="fl-scrub-label">X</span><input></label>
+            <label class="fl-scrub" data-value="80" data-min="0" data-max="100" data-unit="%"><span class="fl-scrub-label">A</span><input></label>
+          </div>
+        </div>
+        <pre><code>&lt;label class="fl-scrub" data-value="320" data-min="0" data-unit="px"&gt;
+  &lt;span class="fl-scrub-label"&gt;W&lt;/span&gt;&lt;input&gt;
+&lt;/label&gt;</code></pre>
+        <p>Listen for <code>input</code> (every step) or <code>change</code> (on release). The value is in <code>event.detail.value</code>, and <code>field.fl.set(n)</code> sets it without firing events.</p>
+      </section>
+
+      <section class="docs-section" id="color">
+        <h2>Colour picker</h2>
+        <p>Shade area, hue and opacity strips, a hex field and swatches. The thumbs swell while you hold them.</p>
+        <div class="fl-card demo">
+          <div class="fl-color wide" data-value="#c4572e" data-swatches="#1a1a1a #ffffff #c4572e #e8b04a #6f8f72 #2f6fde #b5835c"></div>
+        </div>
+        <pre><code>&lt;div class="fl-color" data-value="#c4572e" data-swatches="#1a1a1a #ffffff #c4572e"&gt;&lt;/div&gt;</code></pre>
+        <p>The <code>input</code> event gives <code>hex</code>, <code>alpha</code> and a ready <code>css</code> value.</p>
+      </section>
+
+      <section class="docs-section" id="anchor">
+        <h2>Reference point</h2>
+        <p>Nine points to pick where something sizes, turns or aligns from. The dot pours between them.</p>
+        <div class="fl-card demo"><div class="fl-anchor" data-value="tl" aria-label="Reference point"></div></div>
+        <pre><code>&lt;div class="fl-anchor" data-value="c" aria-label="Reference point"&gt;&lt;/div&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="dial">
+        <h2>Angle dial</h2>
+        <p>Turn the dial or scrub the number. It clicks into every 15 degrees as you pass, Shift holds it there, and a double-click resets it.</p>
+        <div class="fl-card demo"><div class="fl-dial wide" data-value="12" data-label="Rotation"></div></div>
+        <pre><code>&lt;div class="fl-dial" data-value="0" data-label="Rotation"&gt;&lt;/div&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="box">
+        <h2>Spacing box</h2>
+        <p>Margin around padding, each side a number you can drag. The side you touch lights up with stripes, and the link in the middle sets all padding at once.</p>
+        <div class="fl-card demo"><div class="fl-box wide" data-margin="0 0 24 0" data-padding="16 24 16 24"></div></div>
+        <pre><code>&lt;div class="fl-box" data-margin="0 0 24 0" data-padding="16 24 16 24"&gt;&lt;/div&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="section">
+        <h2>Panel section</h2>
+        <p>A titled group that folds away. <code>section.fl.show(false)</code> melts the whole section out, which is how a panel changes with what you select.</p>
+        <div class="fl-card demo demo--stack">
+          <div class="wide">
+            <section class="fl-section"><button class="fl-section-head" type="button">Layout</button><div class="fl-section-body"><div class="fl-fields"><label class="fl-scrub" data-value="320"><span class="fl-scrub-label">W</span><input></label><label class="fl-scrub" data-value="180"><span class="fl-scrub-label">H</span><input></label></div></div></section>
+            <section class="fl-section" id="demo-type"><button class="fl-section-head" type="button">Type</button><div class="fl-section-body"><div class="fl-prop">Size<label class="fl-scrub" data-value="42" data-unit="px"><input></label></div></div></section>
+          </div>
+          <button class="fl-button fl-button--secondary" id="type-toggle" type="button">Hide Type</button>
+        </div>
+        <pre><code>&lt;section class="fl-section"&gt;
+  &lt;button class="fl-section-head" type="button"&gt;Layout&lt;/button&gt;
+  &lt;div class="fl-section-body"&gt;...&lt;/div&gt;
+&lt;/section&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="tree">
+        <h2>Layers tree</h2>
+        <p>Branches fold open and shut, the highlight pours to the picked row, and the eye hides a layer. Arrow keys walk the tree.</p>
+        <div class="fl-card fl-on-surface demo docs-dark">
+          <ul class="fl-tree wide">
+            <li data-kind="page" data-id="home">Home
+              <ul>
+                <li data-kind="nav">Navigation</li>
+                <li data-kind="section">Hero
+                  <ul><li data-kind="heading" data-id="h">Heading</li><li data-kind="text">Text</li><li data-kind="image">Image</li></ul>
+                </li>
+                <li data-kind="section" data-open="false">Cards<ul><li data-kind="card">Card</li><li data-kind="card">Card</li></ul></li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+        <pre><code>&lt;ul class="fl-tree"&gt;
+  &lt;li data-kind="section" data-id="hero"&gt;Hero
+    &lt;ul&gt;&lt;li data-kind="heading"&gt;Heading&lt;/li&gt;&lt;/ul&gt;
+  &lt;/li&gt;
+&lt;/ul&gt;</code></pre>
+        <p>Events: <code>select</code> and <code>visibility</code>. <code>tree.fl.select(id)</code> opens the branches and picks a row.</p>
+      </section>
+
+      <section class="docs-section" id="tools">
+        <h2>Tool rail</h2>
+        <p>One tool on at a time. It lays out in a row or a column, and the drop follows whichever way it runs.</p>
+        <div class="fl-card fl-on-surface demo docs-dark">
+          <div class="fl-tools" aria-label="Tools">
+            <button class="fl-tool" type="button" data-tool="move" aria-pressed="true" aria-label="Move" data-fl-tooltip="Move"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-3 6z"/></svg></button>
+            <button class="fl-tool" type="button" data-tool="text" aria-label="Text" data-fl-tooltip="Text"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14"/></svg></button>
+            <button class="fl-tool" type="button" data-tool="frame" aria-label="Frame" data-fl-tooltip="Frame"><svg viewBox="0 0 24 24"><path d="M7 3v18M17 3v18M3 7h18M3 17h18"/></svg></button>
+            <button class="fl-tool" type="button" data-tool="image" aria-label="Image" data-fl-tooltip="Image"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4"/></svg></button>
+          </div>
+        </div>
+        <pre><code>&lt;div class="fl-tools fl-tools--vertical" aria-label="Tools"&gt;
+  &lt;button class="fl-tool" data-tool="move" aria-pressed="true" aria-label="Move"&gt;...&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="menu">
+        <h2>Context menu</h2>
+        <p>Right-click the card. The menu blooms out of the pointer as one drop and pulls back into it when closed.</p>
+        <div class="fl-card demo" id="menu-target" style="cursor: context-menu">Right-click anywhere in here</div>
+        <pre><code>&lt;div class="fl-menu" id="ctx"&gt;
+  &lt;button class="fl-option" data-action="copy"&gt;Duplicate &lt;kbd&gt;Ctrl D&lt;/kbd&gt;&lt;/button&gt;
+&lt;/div&gt;
+Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
+      </section>
+
+      <section class="docs-section" id="dock">
+        <h2>Dock panel</h2>
+        <p>Panels tile the edges of the window with no gaps. Drag one by its head toward an edge and the panels already there slide apart to make room for it; let go away from every edge and it floats. Drag a strip's inner edge or the line between two panels to resize, double-click a head to fold the panel to its title, and drag a floating panel's corner to size it. The page can read the space the panels take from <code>--fl-dock-top</code>, <code>-right</code>, <code>-bottom</code> and <code>-left</code>.</p>
+        <div class="fl-card demo"><button class="fl-button" id="dock-toggle" type="button">Show the panel</button></div>
+        <pre><code>&lt;aside class="fl-dock" data-edge="right" data-size="260"&gt;
+  &lt;div class="fl-dock-head"&gt;&lt;span class="fl-dock-grip"&gt;&lt;/span&gt;&lt;span class="fl-dock-title"&gt;Panel&lt;/span&gt;&lt;/div&gt;
+  &lt;div class="fl-dock-body"&gt;...&lt;/div&gt;
+&lt;/aside&gt;</code></pre>
+        <p>Options: <code>data-edge</code> (top, right, bottom, left, or float), <code>data-size</code> for its width on a side, <code>data-fill</code> for its share of the edge (2 takes twice the room of 1), <code>data-min</code> for the shortest it may get. Docked top or bottom, its sections line up side by side.</p>
+      </section>
+
+      <section class="docs-section" id="gallery">
+        <h2>Gallery</h2>
+        <p>Tiles you can search, filter and pick. A liquid highlight runs between tiles under the pointer, and filtered tiles slide into their new places. Add <code>data-draggable</code> and tiles can be carried out: the gallery sends <code>carry</code> events while you drag, and sets the tile down where you say.</p>
+        <div class="fl-card demo docs-dark fl-on-surface">
+          <div class="fl-gallery" id="demo-gallery" data-draggable style="--fl-gallery-min: 140px; width: 100%">
+            <div class="fl-gallery-bar">
+              <input class="fl-input fl-input--small fl-gallery-search" type="search" placeholder="Search" aria-label="Search swatches">
+              <div class="fl-tabs fl-tabs--small fl-gallery-filter" aria-label="Kind">
+                <button class="fl-tab" type="button" data-value="all">All</button>
+                <button class="fl-tab" type="button" data-value="warm">Warm</button>
+                <button class="fl-tab" type="button" data-value="cool">Cool</button>
+              </div>
+            </div>
+            <div class="fl-gallery-grid">
+              <button class="fl-gallery-item" data-value="sunrise" data-group="warm"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #f1b58a,#e0745a)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Sunrise</span><span class="fl-gallery-note">Warm</span></span></button>
+              <button class="fl-gallery-item" data-value="harbour" data-group="cool"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #9fc3d6,#4d7a96)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Harbour</span><span class="fl-gallery-note">Cool</span></span></button>
+              <button class="fl-gallery-item" data-value="moss" data-group="cool"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #b8cf9e,#5f8250)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Moss</span><span class="fl-gallery-note">Cool</span></span></button>
+              <button class="fl-gallery-item" data-value="ember" data-group="warm"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #f0c36b,#c4572e)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Ember</span><span class="fl-gallery-note">Warm</span></span></button>
+              <button class="fl-gallery-item" data-value="slate" data-group="cool"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #c3c7cf,#5b6170)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Slate</span><span class="fl-gallery-note">Cool</span></span></button>
+              <button class="fl-gallery-item" data-value="clay" data-group="warm"><span class="fl-gallery-preview" style="height: 84px; background: linear-gradient(135deg, #e8cdb0,#a3714d)"></span><span class="fl-gallery-meta"><span class="fl-gallery-name">Clay</span><span class="fl-gallery-note">Warm</span></span></button>
+            </div>
+            <p class="fl-gallery-empty">Nothing matches that.</p>
+          </div>
+        </div>
+        <pre><code>&lt;div class="fl-gallery" data-draggable&gt;
+  &lt;div class="fl-gallery-grid"&gt;
+    &lt;button class="fl-gallery-item" data-value="hero" data-group="layout"&gt;
+      &lt;span class="fl-gallery-preview"&gt;...&lt;/span&gt;
+      &lt;span class="fl-gallery-meta"&gt;&lt;span class="fl-gallery-name"&gt;Hero&lt;/span&gt;&lt;/span&gt;
+    &lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        <p>Optional parts: a <code>.fl-gallery-search</code> input and a <code>.fl-gallery-filter</code> tab row that matches <code>data-group</code>. Listen for <code>pick</code>, and for <code>carry</code> with <code>detail.phase</code> (start, move, end). On end, set <code>detail.land</code> to a screen rect to fly the tile there. <code>gallery.fl.select(value)</code> marks one as current.</p>
+      </section>
+
+      <section class="docs-section" id="toolbar">
+        <h2>Fluid toolbar</h2>
+        <p>A square of tools you carry by its grip. Near an edge it stretches into a single row or column and melts into that edge, or into the face of a docked panel strip. Pull it away and it snaps back into a square. The picked tool is a drop that pours between buttons.</p>
+        <div class="fl-card demo"><button class="fl-button" id="toolbar-toggle" type="button">Show the toolbar</button></div>
+        <pre><code>&lt;div class="fl-toolbar" data-edge="left" aria-label="Tools"&gt;
+  &lt;button class="fl-tool" data-tool="move" aria-pressed="true" aria-label="Move"&gt;...&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+        <p>Options: <code>data-edge</code> (left, right, top, bottom, or float) and <code>data-along</code> (0 to 1, where along that edge it sits). Listen for <code>change</code>; <code>bar.fl.set(name)</code> picks a tool quietly.</p>
+      </section>
     </main>
   </div>
 
@@ -363,8 +550,33 @@ Fluidity.bump(badge, 4);</code></pre>
     <button aria-label="Open chat"><svg viewBox="0 0 24 24"><path d="M5 18l-1 3 4-2h9a3 3 0 003-3V7a3 3 0 00-3-3H7a3 3 0 00-3 3v9"/></svg></button>
   </div>
 
-  <script src="liquid.js?v=4"></script>
-  <script src="fluidity.js?v=4"></script>
+  <div class="fl-menu" id="demo-menu">
+    <button class="fl-option" data-action="Duplicated">Duplicate <kbd>Ctrl D</kbd></button>
+    <button class="fl-option" data-action="Brought forward">Bring forward <kbd>Ctrl ]</kbd></button>
+    <button class="fl-option" data-action="Sent back">Send back <kbd>Ctrl [</kbd></button>
+    <hr>
+    <button class="fl-option" data-action="Deleted">Delete <kbd>Del</kbd></button>
+  </div>
+
+  <aside class="fl-dock" id="demo-dock" data-edge="right" data-size="260" hidden>
+    <div class="fl-dock-head"><span class="fl-dock-grip"></span><span class="fl-dock-title">Properties</span></div>
+    <div class="fl-dock-body">
+      <section class="fl-section"><button class="fl-section-head" type="button">Layout</button><div class="fl-section-body"><div class="fl-fields"><label class="fl-scrub" data-value="320"><span class="fl-scrub-label">W</span><input></label><label class="fl-scrub" data-value="180"><span class="fl-scrub-label">H</span><input></label></div><div class="fl-dial" data-value="0"></div></div></section>
+      <section class="fl-section"><button class="fl-section-head" type="button">Fill</button><div class="fl-section-body"><div class="fl-color" data-value="#c4572e" data-swatches="#1a1a1a #ffffff #c4572e #6f8f72"></div></div></section>
+    </div>
+  </aside>
+
+  <div class="fl-toolbar" id="demo-toolbar" data-edge="left" hidden aria-label="Demo tools">
+    <button class="fl-tool" type="button" data-tool="select" aria-pressed="true" aria-label="Select"><svg viewBox="0 0 24 24"><path d="M6 3l13 8-6 1.5L10.5 19z"/></svg></button>
+    <button class="fl-tool" type="button" data-tool="rect" aria-label="Rectangle"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
+    <button class="fl-tool" type="button" data-tool="ellipse" aria-label="Ellipse"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></button>
+    <button class="fl-tool" type="button" data-tool="pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></button>
+    <button class="fl-tool" type="button" data-tool="text" aria-label="Text"><svg viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></svg></button>
+    <button class="fl-tool" type="button" data-tool="image" aria-label="Image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 8"/></svg></button>
+  </div>
+
+  <script src="liquid.js?v=12"></script>
+  <script src="fluidity.js?v=12"></script>
   <script>
     const messages = { '': 'Link copied', success: 'Changes saved', warning: 'You are offline', danger: 'Upload failed' };
     document.querySelectorAll('[data-toast]').forEach((button) => {
@@ -404,6 +616,32 @@ Fluidity.bump(badge, 4);</code></pre>
     document.getElementById('copy-link').addEventListener('click', () => {
       Fluidity.closeSheet();
       Fluidity.toast('Link copied', { type: 'success' });
+    });
+
+    const typeSection = document.getElementById('demo-type');
+    document.getElementById('type-toggle').addEventListener('click', (e) => {
+      const gone = !typeSection.classList.contains('is-gone');
+      typeSection.fl.show(!gone);
+      e.currentTarget.querySelector('.fl-button-label').textContent = gone ? 'Show Type' : 'Hide Type';
+    });
+
+    const demoMenu = document.getElementById('demo-menu');
+    document.getElementById('menu-target').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      Fluidity.openMenu(demoMenu, e.clientX, e.clientY);
+    });
+    demoMenu.addEventListener('select', (e) => Fluidity.toast(e.detail.action));
+
+    const demoDock = document.getElementById('demo-dock');
+    document.getElementById('dock-toggle').addEventListener('click', (e) => {
+      demoDock.hidden = !demoDock.hidden;
+      e.currentTarget.querySelector('.fl-button-label').textContent = demoDock.hidden ? 'Show the panel' : 'Hide the panel';
+    });
+
+    const demoToolbar = document.getElementById('demo-toolbar');
+    document.getElementById('toolbar-toggle').addEventListener('click', (e) => {
+      demoToolbar.hidden = !demoToolbar.hidden;
+      e.currentTarget.querySelector('.fl-button-label').textContent = demoToolbar.hidden ? 'Show the toolbar' : 'Hide the toolbar';
     });
 
     document.getElementById('confirm-delete').addEventListener('click', () => {
