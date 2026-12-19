@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fluidity UI · Components</title>
   <link rel="stylesheet" href="liquid.css?v=13">
-  <link rel="stylesheet" href="fluidity.css?v=15">
-  <link rel="stylesheet" href="docs.css?v=14">
+  <link rel="stylesheet" href="fluidity.css?v=17">
+  <link rel="stylesheet" href="docs.css?v=15">
+  <script>document.documentElement.classList.add('docs-reveal');</script>
 </head>
 <body>
+  <a class="fl-button fl-button--icon fl-button--secondary docs-github" href="https://github.com/Alexander-288/fluidity-ui" aria-label="Fluidity UI on GitHub" data-fl-tooltip="View on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+
   <div class="docs">
-    <nav class="docs-nav" aria-label="Components">
-      <strong>Fluidity UI</strong>
+    <nav class="fl-sidenav docs-nav" aria-label="Components">
+      <strong class="fl-sidenav-title">Fluidity UI</strong>
+      <div class="fl-sidenav-list">
       <a href="#start">Getting started</a>
       <a href="#buttons">Buttons</a>
       <a href="#fields">Text field</a>
@@ -19,6 +23,7 @@
       <a href="#checkbox">Checkbox</a>
       <a href="#radio">Radio</a>
       <a href="#tabs">Tabs</a>
+      <a href="#sidenav">Side nav</a>
       <a href="#dropdown">Dropdown</a>
       <a href="#slider">Slider</a>
       <a href="#progress">Progress</a>
@@ -27,14 +32,14 @@
       <a href="#tooltip">Tooltip</a>
       <a href="#toast">Toast</a>
       <a href="#modal">Modal</a>
-      <span class="docs-nav-group">Drag and move</span>
+      <span class="fl-sidenav-group">Drag and move</span>
       <a href="#sortable">Sortable list</a>
       <a href="#dropzones">Drop zones</a>
       <a href="#sheet">Bottom sheet</a>
       <a href="#bubble">Edge bubble</a>
       <a href="#swipe">Swipe to remove</a>
       <a href="#range">Range slider</a>
-      <span class="docs-nav-group">Editor controls</span>
+      <span class="fl-sidenav-group">Editor controls</span>
       <a href="#scrub">Number scrub</a>
       <a href="#color">Colour picker</a>
       <a href="#anchor">Reference point</a>
@@ -47,15 +52,28 @@
       <a href="#dock">Dock panel</a>
       <a href="#toolbar">Fluid toolbar</a>
       <a href="#gallery">Gallery</a>
-      <span class="docs-nav-group">Collections</span>
+      <span class="fl-sidenav-group">Collections</span>
       <a href="#unfurl">Link preview</a>
       <a href="#collection">Collection</a>
+      </div>
     </nav>
 
     <main class="docs-main">
       <section class="docs-intro docs-section" id="start">
-        <h1>Liquid components</h1>
-        <p>Standard interface parts that pour, stretch and merge instead of snapping. No dependencies: two stylesheets and two scripts.</p>
+        <div class="docs-hero fl-on-surface">
+          <div class="docs-hero-goo" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span class="docs-hero-follow"></span>
+          </div>
+          <div class="docs-hero-text">
+            <h1>Liquid components</h1>
+            <p>Standard interface parts that pour, stretch and merge instead of snapping. No dependencies: two stylesheets and two scripts.</p>
+            <div class="docs-hero-actions">
+              <a class="fl-button docs-hero-primary" href="#buttons">Browse components</a>
+              <a class="fl-button fl-button--ghost" href="https://github.com/Alexander-288/fluidity-ui"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Source</a>
+            </div>
+          </div>
+        </div>
         <pre><code>&lt;link rel="stylesheet" href="liquid.css"&gt;
 &lt;link rel="stylesheet" href="fluidity.css"&gt;
 &lt;script src="liquid.js"&gt;&lt;/script&gt;
@@ -154,6 +172,20 @@ Fluidity.setLoading(button, true);</code></pre>
   &lt;button class="fl-tab" aria-selected="true"&gt;Design&lt;/button&gt;
   &lt;button class="fl-tab"&gt;Prototype&lt;/button&gt;
 &lt;/div&gt;</code></pre>
+      </section>
+
+      <section class="docs-section" id="sidenav">
+        <h2>Side nav</h2>
+        <p>The list on the left of this page. It scrolls on its own when it's taller than the screen, fades at the edges while there's more to see, and a drop pours from link to link as you read down the page. On a narrow screen it turns into one row you can swipe.</p>
+        <pre><code>&lt;nav class="fl-sidenav" aria-label="Contents"&gt;
+  &lt;strong class="fl-sidenav-title"&gt;Docs&lt;/strong&gt;
+  &lt;div class="fl-sidenav-list"&gt;
+    &lt;a href="#intro"&gt;Intro&lt;/a&gt;
+    &lt;span class="fl-sidenav-group"&gt;Guides&lt;/span&gt;
+    &lt;a href="#setup"&gt;Setup&lt;/a&gt;
+  &lt;/div&gt;
+&lt;/nav&gt;</code></pre>
+        <p>Links point at sections by <code>#id</code>. Make it sticky yourself and set <code>--fl-sidenav-top</code> to the same offset so it fits the screen. It sends <code>change</code> when the active link moves; <code>el.fl.set(id)</code> moves it by hand.</p>
       </section>
 
       <section class="docs-section" id="dropdown">
@@ -613,8 +645,36 @@ Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
   </div>
 
   <script src="liquid.js?v=13"></script>
-  <script src="fluidity.js?v=14"></script>
+  <script src="fluidity.js?v=15"></script>
   <script>
+    // Sections pour in as they reach the screen
+    (() => {
+      const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+      }), { rootMargin: '0px 0px -8% 0px' });
+      document.querySelectorAll('.docs-section').forEach((s) => io.observe(s));
+    })();
+
+    // A drop in the hero trails the pointer and merges with the others
+    (() => {
+      const hero = document.querySelector('.docs-hero');
+      const drop = hero.querySelector('.docs-hero-follow');
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      let x = 0, y = 0, tx = 0, ty = 0, frame = 0;
+      const tick = () => {
+        x += (tx - x) * 0.12; y += (ty - y) * 0.12;
+        drop.style.translate = `${x}px ${y}px`;
+        frame = Math.abs(tx - x) + Math.abs(ty - y) > 0.5 ? requestAnimationFrame(tick) : 0;
+      };
+      hero.addEventListener('pointermove', (e) => {
+        const r = hero.getBoundingClientRect();
+        tx = e.clientX - r.left; ty = e.clientY - r.top;
+        if (!hero.classList.contains('is-pointing')) { x = tx; y = ty; hero.classList.add('is-pointing'); }
+        if (!frame) frame = requestAnimationFrame(tick);
+      });
+      hero.addEventListener('pointerleave', () => hero.classList.remove('is-pointing'));
+    })();
+
     // Collection demo
     (() => {
       const col = document.querySelector('#demo-collection');

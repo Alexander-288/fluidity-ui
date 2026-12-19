@@ -3159,7 +3159,91 @@
     root.fl = { arrange, view, get items() { return current(); } };
   }
 
+  // Side nav: scrolls on its own, a drop pours to the section you're reading
+  function setupSidenav(nav) {
+    const list = nav.querySelector('.fl-sidenav-list');
+    if (!list) return;
+    const scroller = element('div', 'fl-sidenav-scroll');
+    list.before(scroller);
+    scroller.append(list);
+    const links = [...list.querySelectorAll('a[href^="#"]')];
+    const targets = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+    const liquid = liquidLayer(list);
+    let current = null;
+    let locked = 0;
+
+    // Keep the active link in view inside the nav
+    function reveal(link, smooth) {
+      const horizontal = scroller.scrollWidth > scroller.clientWidth + 1;
+      const margin = 40;
+      const pos = horizontal ? link.offsetLeft : link.offsetTop;
+      const size = horizontal ? link.offsetWidth : link.offsetHeight;
+      const view = horizontal ? scroller.clientWidth : scroller.clientHeight;
+      const at = horizontal ? scroller.scrollLeft : scroller.scrollTop;
+      let to = at;
+      if (pos - margin < at) to = pos - margin;
+      else if (pos + size + margin > at + view) to = pos + size + margin - view;
+      if (to === at) return;
+      scroller.scrollTo({ [horizontal ? 'left' : 'top']: to, behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto' });
+    }
+
+    function choose(link, { quiet = false, instant = false } = {}) {
+      if (!link || link === current) return;
+      current?.removeAttribute('aria-current');
+      link.setAttribute('aria-current', 'location');
+      if (instant || !current) liquid.set(rectOf(link));
+      else liquid.pour(rectOf(link), { intensity: 0.8 });
+      current = link;
+      reveal(link, !instant);
+      if (!quiet) emit(nav, 'change', { link, id: link.hash.slice(1) });
+    }
+
+    // The section whose top has passed a line a third of the way down wins
+    function spy() {
+      if (locked) return;
+      const line = viewHeight() * 0.33;
+      let pick = links[0];
+      targets.forEach((t, i) => { if (t && t.getBoundingClientRect().top <= line) pick = links[i]; });
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) pick = links[links.length - 1];
+      choose(pick);
+    }
+
+    let frame = 0;
+    addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; spy(); }); }, { passive: true });
+
+    // A click picks its link right away, and the spy waits until the page stops scrolling
+    const unlock = () => { clearTimeout(locked); locked = 0; };
+    addEventListener('scrollend', () => { if (locked) { unlock(); spy(); } });
+    links.forEach((link) => link.addEventListener('click', () => {
+      choose(link);
+      clearTimeout(locked);
+      locked = setTimeout(() => { locked = 0; spy(); }, 1200);
+    }));
+
+    // Soft fades at the ends while there is more to scroll
+    function edges() {
+      const horizontal = scroller.scrollWidth > scroller.clientWidth + 1;
+      const start = horizontal ? scroller.scrollLeft : scroller.scrollTop;
+      const room = horizontal ? scroller.scrollWidth - scroller.clientWidth : scroller.scrollHeight - scroller.clientHeight;
+      scroller.classList.toggle('is-start', start > 2);
+      scroller.classList.toggle('is-end', start < room - 2);
+    }
+    scroller.addEventListener('scroll', edges, { passive: true });
+
+    new ResizeObserver(() => { if (current) liquid.set(rectOf(current)); edges(); }).observe(list);
+    const fromHash = links.find((a) => a.hash === location.hash);
+    if (fromHash) choose(fromHash, { quiet: true, instant: true });
+    else spy();
+    edges();
+
+    nav.fl = {
+      get value() { return current?.hash.slice(1); },
+      set: (id) => choose(links.find((a) => a.hash === `#${id}`), { quiet: true }),
+    };
+  }
+
   const setups = [
+    ['.fl-sidenav', setupSidenav],
     ['.fl-unfurl', setupUnfurl],
     ['.fl-collection', setupCollection],
     ['.fl-switch', setupSwitch],

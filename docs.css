@@ -2,6 +2,10 @@
 *::before,
 *::after { box-sizing: border-box; }
 
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
 body {
   margin: 0;
   font: var(--fl-font);
@@ -11,53 +15,151 @@ body {
 
 .docs {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 48px;
-  max-width: 1080px;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 44px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 56px 32px 120px;
+  padding: 24px 32px 120px;
 }
 
 .docs-nav {
+  --fl-sidenav-top: 24px;
   position: sticky;
-  top: 32px;
+  top: var(--fl-sidenav-top);
   align-self: start;
-  display: grid;
-  gap: 2px;
+  z-index: 5;
 }
 
-.docs-nav strong {
-  margin-bottom: 14px;
-  font-size: 18px;
+.docs-main { display: grid; gap: 72px; padding-top: 0; }
+
+/* GitHub link, floating top right */
+.docs-github {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 50;
+  color: var(--fl-ink);
+  background: var(--fl-card);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+}
+
+.docs-github:hover { background: var(--fl-card); scale: 1.08; }
+.docs-github svg,
+.docs-hero-actions svg { fill: currentColor; stroke: none; }
+.docs-hero-actions svg { width: 18px; height: 18px; }
+
+/* Hero: drops drifting and merging behind the title */
+.docs-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 360px;
+  padding: 64px 52px 52px;
+  background: var(--fl-surface);
+  border-radius: 32px;
+  --blob: color-mix(in srgb, var(--fl-on-surface) 10%, var(--fl-surface));
+}
+
+.docs-hero-goo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  filter: url(#liquid-goo-soft);
+}
+
+.docs-hero-goo span {
+  position: absolute;
+  background: var(--blob);
+  border-radius: 50%;
+  animation: docs-drift 18s ease-in-out infinite alternate;
+}
+
+.docs-hero-goo span:nth-child(1) { top: 8%; left: 58%; width: 220px; height: 220px; }
+.docs-hero-goo span:nth-child(2) { top: 46%; left: 72%; width: 160px; height: 160px; animation-duration: 14s; animation-delay: -6s; }
+.docs-hero-goo span:nth-child(3) { top: 60%; left: 50%; width: 110px; height: 110px; animation-duration: 11s; animation-delay: -3s; }
+.docs-hero-goo span:nth-child(4) { top: -10%; left: 82%; width: 140px; height: 140px; animation-duration: 16s; animation-delay: -9s; }
+.docs-hero-goo span:nth-child(5) { top: 72%; left: 88%; width: 90px; height: 90px; animation-duration: 9s; animation-delay: -2s; }
+
+.docs-hero-goo .docs-hero-follow {
+  top: 0;
+  left: 0;
+  width: 70px;
+  height: 70px;
+  margin: -35px 0 0 -35px;
+  animation: none;
+  scale: 0;
+  transition: scale 0.5s var(--fl-spring);
+}
+
+.docs-hero.is-pointing .docs-hero-follow { scale: 1; }
+
+@keyframes docs-drift {
+  0% { translate: 0 0; }
+  33% { translate: -60px 40px; }
+  66% { translate: 30px -30px; }
+  100% { translate: -90px 10px; }
+}
+
+.docs-hero-text { position: relative; max-width: 30rem; }
+
+.docs-hero h1 {
+  margin: 0 0 16px;
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  color: var(--fl-on-surface);
+}
+
+.docs-hero p { margin: 0 0 28px; font-size: 16px; color: var(--fl-on-surface-muted); }
+.docs-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.docs-hero-primary,
+.docs-hero-primary:hover { color: var(--fl-surface); background: var(--fl-on-surface); }
+.docs-hero .fl-button--ghost { color: var(--fl-on-surface); }
+.docs-hero .fl-button--ghost:hover { background: rgb(255 255 255 / 0.1); }
+
+.docs-intro { gap: 18px; }
+.docs-intro > p { max-width: 60ch; margin: 0; color: var(--fl-muted); }
+
+.docs-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; scroll-margin-top: 32px; }
+.docs-section > p { max-width: 60ch; margin: 0; color: var(--fl-muted); }
+
+/* Section titles get a drop that lands when the section comes in */
+.docs-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.01em;
 }
 
-.docs-nav a {
-  padding: 6px 12px;
-  color: var(--fl-muted);
-  text-decoration: none;
-  border-radius: 999px;
-  transition: color 0.15s ease, background-color 0.15s ease;
+.docs-section h2::before {
+  content: '';
+  flex: none;
+  width: 11px;
+  height: 11px;
+  background: var(--fl-ink);
+  border-radius: 50% 0 50% 50%;
+  rotate: -45deg;
 }
 
-.docs-nav a:hover { color: var(--fl-ink); background: var(--fl-track); }
-
-.docs-main { display: grid; gap: 64px; }
-
-.docs-intro h1 {
-  margin: 0 0 12px;
-  font-size: 44px;
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+/* Sections pour in as they scroll into view (only when the script ran) */
+@media (prefers-reduced-motion: no-preference) {
+  .docs-reveal .docs-section:not(.docs-intro) {
+    opacity: 0;
+    translate: 0 32px;
+    transition: opacity 0.5s ease, translate 0.9s var(--fl-spring);
+  }
+  .docs-reveal .docs-section h2::before {
+    scale: 0 0;
+    translate: 0 -14px;
+    transition: scale 0.6s var(--fl-spring) 0.2s, translate 0.6s var(--fl-spring) 0.2s;
+  }
+  .docs-reveal .docs-section.is-in { opacity: 1; translate: none; }
+  .docs-reveal .docs-section.is-in h2::before { scale: 1 1; translate: 0 0; }
 }
-
-.docs-intro p { max-width: 56ch; margin: 0 0 24px; color: var(--fl-muted); font-size: 16px; }
-
-.docs-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; scroll-margin-top: 32px; }
-.docs-section h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
-.docs-section > p { max-width: 60ch; margin: 0; color: var(--fl-muted); }
 
 .demo {
   display: flex;
@@ -85,20 +187,14 @@ pre code { color: inherit; }
 .list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .wide { width: min(100%, 360px); }
 
-@media (max-width: 760px) {
-  .docs { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 32px 18px 96px; }
-  .docs-nav { position: static; display: flex; flex-wrap: wrap; }
-  .docs-nav strong { width: 100%; }
-  .docs-nav .docs-nav-group { width: 100%; margin: 10px 0 2px; }
-  .docs-intro h1 { font-size: 34px; }
-}
-
-.docs-nav-group {
-  margin: 18px 0 6px;
-  padding-left: 12px;
-  color: var(--fl-ink);
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .docs-dark { background: var(--fl-surface); }
+
+@media (max-width: 760px) {
+  .docs { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 76px 14px 96px; }
+  .docs-nav { --fl-sidenav-top: 8px; margin: 0 -6px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
+  .docs-github { position: absolute; top: 16px; right: 14px; }
+  .docs-section { scroll-margin-top: 80px; }
+  .docs-hero { min-height: 0; padding: 40px 26px 30px; border-radius: 26px; }
+  .docs-hero h1 { font-size: 40px; }
+  .docs-hero-goo span:nth-child(1) { left: 45%; }
+}
