@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fluidity UI · Components</title>
   <link rel="stylesheet" href="liquid.css?v=13">
-  <link rel="stylesheet" href="fluidity.css?v=17">
+  <link rel="stylesheet" href="fluidity.css?v=19">
   <link rel="stylesheet" href="docs.css?v=15">
   <script>document.documentElement.classList.add('docs-reveal');</script>
 </head>
@@ -83,7 +83,7 @@
 
       <section class="docs-section" id="buttons">
         <h2>Buttons</h2>
-        <p>Buttons squash when pressed. A loading button turns its label into hopping drops.</p>
+        <p>Press one and a splash spreads from under your finger; let go and it wobbles back into shape. A loading button melts its label into hopping drops.</p>
         <div class="fl-card demo">
           <button class="fl-button" id="save-button">Save changes</button>
           <button class="fl-button fl-button--secondary">Secondary</button>
@@ -98,7 +98,7 @@ Fluidity.setLoading(button, true);</code></pre>
 
       <section class="docs-section" id="fields">
         <h2>Text field</h2>
-        <p>The outline springs in on focus.</p>
+        <p>Click in and the fill pours out from where you clicked while the outline springs in. A field that turns invalid gives a shake and its hint drips in. Try the email below.</p>
         <div class="fl-card demo demo--columns">
           <label class="fl-field">
             <span class="fl-field-label">Project name</span>
@@ -106,7 +106,7 @@ Fluidity.setLoading(button, true);</code></pre>
           </label>
           <label class="fl-field is-invalid">
             <span class="fl-field-label">Email</span>
-            <input class="fl-input" value="name@" aria-invalid="true" aria-describedby="email-hint">
+            <input class="fl-input" id="demo-email" value="name@" aria-invalid="true" aria-describedby="email-hint">
             <span class="fl-field-hint" id="email-hint">That address is missing its domain.</span>
           </label>
         </div>
@@ -118,7 +118,7 @@ Fluidity.setLoading(button, true);</code></pre>
 
       <section class="docs-section" id="switch">
         <h2>Switch</h2>
-        <p>The knob pours from a small dot into a full drop.</p>
+        <p>The knob pours from a small dot into a full drop. Hold it down and it stretches toward the other side first.</p>
         <div class="fl-card demo demo--stack">
           <label class="fl-switch-row"><button class="fl-switch" aria-checked="true"></button>Autosave</label>
           <label class="fl-switch-row"><button class="fl-switch" aria-checked="false"></button>Snap to grid</label>
@@ -128,7 +128,7 @@ Fluidity.setLoading(button, true);</code></pre>
 
       <section class="docs-section" id="checkbox">
         <h2>Checkbox</h2>
-        <p>Liquid drips in, then the tick draws itself.</p>
+        <p>The box squashes under your finger, liquid drips in with a little splash, then the tick draws itself.</p>
         <div class="fl-card demo">
           <ul class="list">
             <li class="fl-check-row"><button class="fl-check" aria-checked="true" aria-label="Sketch the layout"></button>Sketch the layout</li>
@@ -142,7 +142,7 @@ Fluidity.setLoading(button, true);</code></pre>
 
       <section class="docs-section" id="radio">
         <h2>Radio</h2>
-        <p>One drop flows between the rings. Arrow keys move it.</p>
+        <p>One drop flows between the rings, and the ring that catches it bounces. Arrow keys move it.</p>
         <div class="fl-card demo">
           <div class="fl-radio-group" aria-label="Size">
             <button class="fl-radio">Small</button>
@@ -645,7 +645,7 @@ Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
   </div>
 
   <script src="liquid.js?v=13"></script>
-  <script src="fluidity.js?v=15"></script>
+  <script src="fluidity.js?v=18"></script>
   <script>
     // Sections pour in as they reach the screen
     (() => {
@@ -673,6 +673,22 @@ Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
         if (!frame) frame = requestAnimationFrame(tick);
       });
       hero.addEventListener('pointerleave', () => hero.classList.remove('is-pointing'));
+    })();
+
+    // Email demo: shakes when you leave it wrong, calms as soon as it's right
+    (() => {
+      const input = document.querySelector('#demo-email');
+      const field = input.closest('.fl-field');
+      const hint = field.querySelector('.fl-field-hint');
+      const valid = () => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.value);
+      const show = (bad) => {
+        field.classList.remove('is-invalid');
+        if (bad) { void field.offsetWidth; field.classList.add('is-invalid'); }
+        input.setAttribute('aria-invalid', String(bad));
+        hint.textContent = bad ? 'That address is missing its domain.' : 'Looks good.';
+      };
+      input.addEventListener('input', () => { if (valid()) show(false); });
+      input.addEventListener('change', () => show(!valid()));
     })();
 
     // Collection demo
