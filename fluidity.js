@@ -138,6 +138,10 @@
       });
     });
     new ResizeObserver(() => liquid.set(rectOf(selected()))).observe(list);
+    list.fl = {
+      get value() { return selected()?.dataset.value; },
+      set: (value) => choose(tabs.find((t) => t.dataset.value === value), true),
+    };
   }
 
   function setupDropdown(root) {
@@ -1281,9 +1285,12 @@
         h.setAttribute('aria-valuenow', String(values[i]));
         h.style.translate = `${xOf(values[i]) - THUMB / 2}px 10px`;
       });
-      label.textContent = values[Math.max(active, 0)];
+      const shown = values[Math.max(active, 0)];
+      label.textContent = range.fl?.format ? range.fl.format(shown) : shown;
+      const changed = String(values[0]) !== range.dataset.low || String(values[1]) !== range.dataset.high;
       range.dataset.low = values[0];
       range.dataset.high = values[1];
+      if (changed && range.fl) emit(range, 'input', { low: values[0], high: values[1] });
     }
 
     function draw() {
@@ -1333,6 +1340,7 @@
     });
     range.addEventListener('pointermove', (event) => { if (active >= 0) fromPointer(event); });
     const release = () => {
+      if (active >= 0) emit(range, 'change', { low: values[0], high: values[1] });
       active = -1;
       range.classList.remove('is-dragging');
       kick();
@@ -1348,7 +1356,15 @@
       kick();
     }));
 
-    addEventListener('resize', () => { setValue(0, values[0]); kick(); });
+    // Re-place the handles whenever the track changes size (also when it is first shown)
+    new ResizeObserver(() => { setValue(0, values[0]); kick(); }).observe(range);
+    // Values run 0 to 100; set `range.fl.format` to show them your own way
+    range.fl = {
+      format: null,
+      get low() { return values[0]; },
+      get high() { return values[1]; },
+      set(low, high) { values[0] = 0; values[1] = 100; setValue(1, high); setValue(0, low); kick(); },
+    };
     setValue(0, values[0]);
     lastX[0] = xOf(values[0]);
     lastX[1] = xOf(values[1]);
@@ -2760,7 +2776,392 @@
     };
   }
 
+  // Money text like "1 299,00 zł" or "$49.99" -> { price, currency }
+  const MONEY_SIGNS = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', zł: 'PLN', kr: 'SEK', '₹': 'INR', 'C$': 'CAD', 'A$': 'AUD' };
+  function parseMoney(text, fallbackCurrency = null) {
+    const raw = String(text || '').trim();
+    const code = raw.match(/\b[A-Z]{3}\b/i)?.[0].toUpperCase()
+      || Object.entries(MONEY_SIGNS).sort((a, b) => b[0].length - a[0].length).find(([s]) => raw.includes(s))?.[1]
+      || fallbackCurrency;
+    let n = raw.replace(/\s/g, '').match(/\d[\d.,]*/)?.[0];
+    if (!n) return { price: null, currency: code };
+    n = /,\d{1,2}$/.test(n) ? n.replace(/\./g, '').replace(',', '.') : n.replace(/,/g, '');
+    const price = parseFloat(n);
+    return { price: Number.isFinite(price) ? price : null, currency: code };
+  }
+
+  function formatMoney(price, currency) {
+    if (price == null) return '';
+    try {
+      return new Intl.NumberFormat(undefined, currency ? { style: 'currency', currency } : { maximumFractionDigits: 2 }).format(price);
+    } catch { return `${price} ${currency || ''}`.trim(); }
+  }
+
+  const looksLikeLink = (text) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(text.trim());
+  const asLink = (text) => (/^https?:\/\//i.test(text.trim()) ? text.trim() : `https://${text.trim()}`);
+
+  // Shrink a picture file to a small JPEG data URL, good for saving locally
+  function readImage(file, max = 560, quality = 0.8) {
+    return new Promise((done, fail) => {
+      if (!file || !/^image\//.test(file.type)) { fail(new Error('Not a picture')); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        done(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('Could not read that picture')); };
+      img.src = url;
+    });
+  }
+
+  const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
+  // Unfurl: paste a link and its picture, name and price pour in by themselves.
+  // Reads `data-endpoint` (GET ?url=) for { title, images[], price, currency, site, favicon }.
+  // Emits `unfurl` with that data; `root.fl.data` gives the edited values back.
+  function setupUnfurl(root) {
+    const input = root.querySelector('.fl-unfurl-input');
+    const bar = element('div', 'fl-unfurl-bar');
+    input.replaceWith(bar);
+    bar.append(input);
+    input.classList.add('fl-input');
+    input.autocomplete = 'off';
+    const status = element('span', 'fl-unfurl-status', bar, '<span class="fl-dots"><span></span><span></span><span></span></span>');
+    status.setAttribute('aria-hidden', 'true');
+    const live = element('span', 'fl-sr-only', bar);
+    live.setAttribute('aria-live', 'polite');
+
+    const card = element('div', 'fl-unfurl-card', root);
+    const inner = element('div', 'fl-unfurl-inner', card);
+    const media = element('div', 'fl-unfurl-media', inner);
+    const image = element('img', 'fl-unfurl-image', media);
+    image.alt = '';
+    image.referrerPolicy = 'no-referrer';
+    const thumbs = element('div', 'fl-unfurl-thumbs', media);
+    const thumbLiquid = liquidLayer(thumbs);
+    // Own pictures: a big drop spot when none was found, a small + otherwise
+    const upload = element('button', 'fl-unfurl-upload', media, `${PLUS}<span>Add a picture</span><small>Drop, paste or choose</small>`);
+    upload.type = 'button';
+    const file = element('input', '', media);
+    file.type = 'file';
+    file.accept = 'image/*';
+    file.hidden = true;
+    const info = element('div', 'fl-unfurl-info', inner);
+    const site = element('div', 'fl-unfurl-site fl-unfurl-part', info);
+    const title = element('textarea', 'fl-unfurl-title fl-unfurl-part', info);
+    title.rows = 2;
+    title.placeholder = 'Name';
+    title.setAttribute('aria-label', 'Name');
+    // Price, with a currency picker when `data-currencies="PLN,EUR,USD"` is set
+    const priceRow = element('div', 'fl-unfurl-money fl-unfurl-part', info);
+    const price = element('input', 'fl-unfurl-price', priceRow);
+    price.placeholder = 'Price';
+    price.inputMode = 'decimal';
+    price.setAttribute('aria-label', 'Price');
+    const codes = (root.dataset.currencies || '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean);
+    let currency = null;
+    if (codes.length) {
+      const signs = { PLN: 'zł', EUR: 'EUR', USD: 'USD', GBP: 'GBP' };
+      currency = element('div', 'fl-tabs fl-tabs--small fl-unfurl-currency', priceRow,
+        codes.map((c, i) => `<button class="fl-tab" type="button" data-value="${c}" aria-selected="${i === 0}">${signs[c] || c}</button>`).join(''));
+      currency.setAttribute('aria-label', 'Currency');
+      setupTabs(currency);
+      once(currency, 'flfltabs'); // same mark init() uses, so it isn't set up twice
+    }
+    const plainNumber = (n) => (n == null ? '' : String(Math.round(n * 100) / 100));
+    root.querySelectorAll(':scope > .fl-unfurl-extra').forEach((extra) => { extra.classList.add('fl-unfurl-part'); info.append(extra); });
+
+    card.inert = true;
+    let data = null;
+    let images = [];
+    let pick = 0;
+    let request = 0;
+    let lastUrl = '';
+
+    const fitTitle = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
+    title.addEventListener('input', fitTitle);
+
+    function showImage(index, instant) {
+      pick = index;
+      const src = images[index];
+      media.classList.toggle('has-image', Boolean(src));
+      if (!src) { image.removeAttribute('src'); return; }
+      image.classList.remove('is-in');
+      image.onload = () => requestAnimationFrame(() => image.classList.add('is-in'));
+      image.src = src;
+      const thumb = thumbs.querySelectorAll('button')[index];
+      [...thumbs.querySelectorAll('button')].forEach((b) => b.setAttribute('aria-pressed', String(b === thumb)));
+      if (thumb) (instant ? thumbLiquid.set : thumbLiquid.pour)(rectOf(thumb));
+    }
+
+    // Only keep pictures that really load and are big enough
+    function probe(list) {
+      return Promise.all(list.map((src) => new Promise((done) => {
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        const timer = setTimeout(() => done(null), 6000);
+        img.onload = () => { clearTimeout(timer); done(img.naturalWidth >= 120 && img.naturalHeight >= 80 ? src : null); };
+        img.onerror = () => { clearTimeout(timer); done(null); };
+        img.src = src;
+      }))).then((ok) => ok.filter(Boolean));
+    }
+
+    function buildThumbs() {
+      thumbs.querySelectorAll('button').forEach((b) => b.remove());
+      thumbs.hidden = images.length === 0;
+      images.forEach((src, i) => {
+        const b = element('button', 'fl-unfurl-thumb', thumbs);
+        b.type = 'button';
+        b.setAttribute('aria-label', `Picture ${i + 1}`);
+        b.style.backgroundImage = `url("${src.replace(/"/g, '%22')}")`;
+        b.addEventListener('click', () => showImage(i));
+      });
+      const add = element('button', 'fl-unfurl-thumb is-add', thumbs, PLUS);
+      add.type = 'button';
+      add.setAttribute('aria-label', 'Add your own picture');
+      add.addEventListener('click', () => file.click());
+    }
+
+    async function addImage(source) {
+      try {
+        const src = typeof source === 'string' ? source : await readImage(source);
+        images.push(src);
+        buildThumbs();
+        showImage(images.length - 1);
+      } catch (err) {
+        emit(root, 'unfurlerror', { message: err.message });
+      }
+    }
+
+    upload.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { [...file.files].forEach(addImage); file.value = ''; });
+    media.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('Files')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      media.classList.add('is-drop');
+    });
+    media.addEventListener('dragleave', () => media.classList.remove('is-drop'));
+    media.addEventListener('drop', (e) => {
+      media.classList.remove('is-drop');
+      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      files.forEach(addImage);
+    });
+    card.addEventListener('paste', (e) => {
+      const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+      if (!files.length) return;
+      e.preventDefault();
+      files.forEach(addImage);
+    });
+
+    function fill(next) {
+      data = next;
+      root.classList.remove('is-loading');
+      root.classList.add('is-ready');
+      site.innerHTML = '';
+      if (next.favicon) {
+        const icon = element('img', '', site);
+        icon.alt = '';
+        icon.referrerPolicy = 'no-referrer';
+        icon.onerror = () => icon.remove();
+        icon.src = next.favicon;
+      }
+      element('span', '', site).textContent = next.site || '';
+      title.value = next.title || '';
+      if (currency) {
+        price.value = plainNumber(next.price);
+        if (codes.includes(next.currency)) currency.fl.set(next.currency);
+      } else price.value = next.price != null ? formatMoney(next.price, next.currency) : '';
+      fitTitle();
+      images = (next.images || []).slice();
+      buildThumbs();
+      showImage(0, true);
+      requestAnimationFrame(() => thumbs.querySelector('[aria-pressed="true"]') && thumbLiquid.set(rectOf(thumbs.querySelector('[aria-pressed="true"]'))));
+      // Parts pop in one after another
+      info.querySelectorAll('.fl-unfurl-part').forEach((part, i) => {
+        part.style.setProperty('--i', i);
+        part.classList.remove('is-in');
+      });
+      requestAnimationFrame(() => requestAnimationFrame(() => info.querySelectorAll('.fl-unfurl-part').forEach((p) => p.classList.add('is-in'))));
+      live.textContent = `Found ${next.title || 'the link'}${next.price != null ? `, ${price.value}` : ''}`;
+      emit(root, 'unfurl', { ...next });
+      if (!next.blocked || next.title) title.focus({ preventScroll: true });
+    }
+
+    // Open the card in its loading state; returns this request's number
+    function begin(url) {
+      lastUrl = url;
+      const id = ++request;
+      root.classList.remove('is-ready');
+      root.classList.add('is-loading', 'is-open');
+      card.inert = false;
+      info.querySelectorAll('.fl-unfurl-part').forEach((p) => p.classList.remove('is-in'));
+      media.classList.remove('has-image');
+      return id;
+    }
+
+    async function finish(id, result) {
+      result.images = await probe(result.images || []);
+      if (id === request) fill(result);
+    }
+
+    async function load(text) {
+      if (!looksLikeLink(text)) return;
+      const url = asLink(text);
+      if (url === lastUrl && root.classList.contains('is-open')) return;
+      const id = begin(url);
+      let result;
+      try {
+        const endpoint = root.dataset.endpoint || '/api/unfurl';
+        const res = await fetch(`${endpoint}${endpoint.includes('?') ? '&' : '?'}url=${encodeURIComponent(url)}`, { headers: root.fl.headers || {} });
+        result = await res.json();
+      } catch {
+        const host = new URL(url).hostname.replace(/^www\./, '');
+        result = { url, title: '', images: [], price: null, currency: null, site: host, blocked: true, offline: true };
+      }
+      await finish(id, result);
+    }
+
+    // Show details read somewhere else (a browser extension, a bookmark), without fetching
+    function show(result) {
+      input.value = result.url || '';
+      return finish(begin(result.url || ''), { ...result });
+    }
+
+    let typing = 0;
+    input.addEventListener('paste', () => setTimeout(() => load(input.value), 0));
+    input.addEventListener('input', () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => load(input.value), 700);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); clearTimeout(typing); load(input.value); }
+      if (event.key === 'Escape') clear();
+    });
+
+    function clear() {
+      request++;
+      lastUrl = '';
+      data = null;
+      input.value = '';
+      root.classList.remove('is-open', 'is-ready', 'is-loading');
+      card.inert = true;
+    }
+
+    root.fl = {
+      headers: null,
+      load: (url) => { input.value = url; return load(url); },
+      show,
+      clear,
+      addImage,
+      get open() { return root.classList.contains('is-ready'); },
+      get data() {
+        if (!data) return null;
+        const money = currency ? { price: parseMoney(price.value).price, currency: currency.fl.value } : parseMoney(price.value, data.currency);
+        return { ...data, images: images.slice(), title: title.value.trim(), price: money.price, currency: money.currency, image: images[pick] || null };
+      },
+    };
+  }
+
+  // Collection: items shown as a grid or a list. Sorting, filtering and switching views all glide.
+  // `root.fl.arrange(elements)` shows exactly those elements in that order; `root.fl.view('grid' | 'list')`.
+  function setupCollection(root) {
+    const box = root.querySelector('.fl-collection-items');
+    const liquid = liquidLayer(box);
+    const quick = () => reducedMotion.matches;
+    const ease = 'cubic-bezier(0.2, 1.15, 0.4, 1)';
+    let hovered = null;
+
+    const hoverOn = (item) => {
+      if (item === hovered) return;
+      const first = !hovered;
+      hovered = item;
+      box.classList.toggle('is-hovering', Boolean(item));
+      if (!item) return;
+      if (first) liquid.set(rectOf(item));
+      else liquid.glide(rectOf(item), 300);
+    };
+    box.addEventListener('pointerover', (e) => hoverOn(e.target.closest('.fl-collection-item')));
+    box.addEventListener('pointerleave', () => hoverOn(null));
+    new ResizeObserver(() => hovered && liquid.set(rectOf(hovered))).observe(box);
+
+    const current = () => [...box.children].filter((el) => el.classList.contains('fl-collection-item') && !el.classList.contains('is-leaving'));
+
+    // Measure, change the DOM, then play each item from where it was
+    function move(mutate, { stagger = 0, fade = 0 } = {}) {
+      const before = new Map(current().map((el) => [el, el.getBoundingClientRect()]));
+      const host = box.getBoundingClientRect();
+      const leaving = mutate() || [];
+      leaving.forEach((el) => {
+        const r = before.get(el);
+        if (!r || quick()) { el.remove(); return; }
+        el.classList.add('is-leaving');
+        Object.assign(el.style, { position: 'absolute', left: `${r.left - host.left}px`, top: `${r.top - host.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: 0 });
+        el.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.85 }], { duration: 260, easing: 'ease-in' })
+          .finished.then(() => { if (el.classList.contains('is-leaving')) { el.remove(); settle(el); } }, () => {});
+      });
+      if (quick()) return;
+      let fresh = 0;
+      current().forEach((el, i) => {
+        const was = before.get(el);
+        const now = el.getBoundingClientRect();
+        const delay = Math.min(i, 24) * stagger;
+        if (!was) {
+          el.animate([{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], { duration: 480, delay: Math.min(fresh++, 12) * 35, easing: ease, fill: 'backwards' });
+          return;
+        }
+        const dx = was.left - now.left;
+        const dy = was.top - now.top;
+        if (!dx && !dy && !fade) return;
+        el.animate([{ translate: `${dx}px ${dy}px`, opacity: fade ? 1 - fade : 1 }, { translate: '0 0', opacity: 1 }], { duration: 520, delay, easing: ease, fill: 'backwards' });
+      });
+      if (hovered) hoverOn(null);
+    }
+
+    // Undo a leave that is still playing
+    function settle(el) {
+      el.getAnimations().forEach((a) => a.cancel());
+      el.classList.remove('is-leaving');
+      ['position', 'left', 'top', 'width', 'height', 'margin'].forEach((k) => el.style.removeProperty(k));
+    }
+
+    function arrange(list) {
+      const keep = new Set(list);
+      list.forEach((el) => el.classList.contains('is-leaving') && settle(el));
+      move(() => {
+        const leaving = current().filter((el) => !keep.has(el));
+        list.forEach((el) => box.append(el));
+        root.classList.toggle('is-empty', list.length === 0);
+        return leaving;
+      });
+    }
+
+    function view(name) {
+      if (root.dataset.view === name) return;
+      move(() => { root.dataset.view = name; }, { stagger: 12, fade: 0.6 });
+      emit(root, 'view', { view: name });
+    }
+
+    root.dataset.view ||= 'grid';
+    root.classList.toggle('is-empty', current().length === 0);
+    root.fl = { arrange, view, get items() { return current(); } };
+  }
+
   const setups = [
+    ['.fl-unfurl', setupUnfurl],
+    ['.fl-collection', setupCollection],
     ['.fl-switch', setupSwitch],
     ['.fl-check', setupCheck],
     ['.fl-radio-group', setupRadioGroup],
@@ -2803,7 +3204,7 @@
     });
   }
 
-  window.Fluidity = { init, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump, openMenu, closeMenu, layoutDocks, dockInsets: insets };
+  window.Fluidity = { init, parseMoney, formatMoney, readImage, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump, openMenu, closeMenu, layoutDocks, dockInsets: insets };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init());
   else init();

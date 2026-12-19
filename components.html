@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fluidity UI · Components</title>
-  <link rel="stylesheet" href="liquid.css?v=12">
-  <link rel="stylesheet" href="fluidity.css?v=12">
-  <link rel="stylesheet" href="docs.css?v=12">
+  <link rel="stylesheet" href="liquid.css?v=13">
+  <link rel="stylesheet" href="fluidity.css?v=15">
+  <link rel="stylesheet" href="docs.css?v=13">
 </head>
 <body>
   <div class="docs">
@@ -47,6 +47,9 @@
       <a href="#dock">Dock panel</a>
       <a href="#toolbar">Fluid toolbar</a>
       <a href="#gallery">Gallery</a>
+      <span class="docs-nav-group">Collections</span>
+      <a href="#unfurl">Link preview</a>
+      <a href="#collection">Collection</a>
     </nav>
 
     <main class="docs-main">
@@ -85,7 +88,7 @@ Fluidity.setLoading(button, true);</code></pre>
           </label>
           <label class="fl-field is-invalid">
             <span class="fl-field-label">Email</span>
-            <input class="fl-input" value="olek@" aria-invalid="true" aria-describedby="email-hint">
+            <input class="fl-input" value="name@" aria-invalid="true" aria-describedby="email-hint">
             <span class="fl-field-hint" id="email-hint">That address is missing its domain.</span>
           </label>
         </div>
@@ -481,6 +484,40 @@ Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
         <p>Options: <code>data-edge</code> (top, right, bottom, left, or float), <code>data-size</code> for its width on a side, <code>data-fill</code> for its share of the edge (2 takes twice the room of 1), <code>data-min</code> for the shortest it may get. Docked top or bottom, its sections line up side by side.</p>
       </section>
 
+      <section class="docs-section" id="unfurl">
+        <h2>Link preview</h2>
+        <p>A link field that fills itself in. Paste or type a link and a card pours open below it; the picture, name, shop and price pop in one after another as they arrive. Name and price stay editable, and when a page has several pictures you pick one from the dots underneath. Anything marked <code>fl-unfurl-extra</code> joins the card (a category field, an Add button).</p>
+        <p>The page itself has to be read by a server, because browsers can't read other sites. Point <code>data-endpoint</code> at one that answers <code>?url=</code> with <code>{ title, images, price, currency, site, favicon }</code>. Any small server that fetches the page and reads its meta tags will do.</p>
+        <pre><code>&lt;div class="fl-unfurl" data-endpoint="/api/unfurl"&gt;
+  &lt;input class="fl-unfurl-input" type="url" placeholder="Paste a link"&gt;
+  &lt;div class="fl-unfurl-extra"&gt;&lt;button class="fl-button"&gt;Add&lt;/button&gt;&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        <p>Listen for <code>unfurl</code>. <code>el.fl.data</code> gives the edited result (price as a number, plus the chosen <code>image</code>), <code>el.fl.load(url)</code> starts one by hand, <code>el.fl.show(details)</code> shows details you already have (no fetch) and <code>el.fl.clear()</code> folds it away. <code>Fluidity.parseMoney(text)</code> and <code>Fluidity.formatMoney(price, currency)</code> are there for prices.</p>
+      </section>
+
+      <section class="docs-section" id="collection">
+        <h2>Collection</h2>
+        <p>Cards shown as a gallery or a list. Hand it the items to show, in order, and it does the moving: items that stay glide to their new places, new ones grow in, removed ones shrink away. Switching views glides too, and a soft card follows the pointer from item to item.</p>
+        <div class="fl-card demo">
+          <div style="display: grid; gap: 14px; width: 100%">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">
+              <button class="fl-button fl-button--secondary fl-button--small" id="col-shuffle" type="button">Shuffle</button>
+              <button class="fl-button fl-button--secondary fl-button--small" id="col-odd" type="button">Only odd</button>
+              <button class="fl-button fl-button--secondary fl-button--small" id="col-view" type="button">Switch view</button>
+            </div>
+            <div class="fl-collection" id="demo-collection" style="--fl-collection-min: 110px">
+              <div class="fl-collection-items"></div>
+              <div class="fl-collection-empty">Nothing here</div>
+            </div>
+          </div>
+        </div>
+        <pre><code>&lt;div class="fl-collection" data-view="grid"&gt;
+  &lt;div class="fl-collection-items"&gt;&lt;article class="fl-collection-item"&gt;…&lt;/article&gt;&lt;/div&gt;
+  &lt;div class="fl-collection-empty"&gt;Nothing here&lt;/div&gt;
+&lt;/div&gt;</code></pre>
+        <p><code>el.fl.arrange(elements)</code> shows exactly those elements in that order; <code>el.fl.view('grid' | 'list')</code> switches the layout. Size it with <code>--fl-collection-min</code> and <code>--fl-collection-gap</code>.</p>
+      </section>
+
       <section class="docs-section" id="gallery">
         <h2>Gallery</h2>
         <p>Tiles you can search, filter and pick. A liquid highlight runs between tiles under the pointer, and filtered tiles slide into their new places. Add <code>data-draggable</code> and tiles can be carried out: the gallery sends <code>carry</code> events while you drag, and sets the tile down where you say.</p>
@@ -575,9 +612,32 @@ Fluidity.openMenu(ctx, event.clientX, event.clientY);</code></pre>
     <button class="fl-tool" type="button" data-tool="image" aria-label="Image"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 8"/></svg></button>
   </div>
 
-  <script src="liquid.js?v=12"></script>
-  <script src="fluidity.js?v=12"></script>
+  <script src="liquid.js?v=13"></script>
+  <script src="fluidity.js?v=14"></script>
   <script>
+    // Collection demo
+    (() => {
+      const col = document.querySelector('#demo-collection');
+      const tiles = Array.from({ length: 8 }, (_, i) => {
+        const el = document.createElement('div');
+        el.className = 'fl-collection-item';
+        el.style.cssText = 'display:grid;gap:6px;padding:8px;font-weight:600';
+        el.innerHTML = `<span style="display:block;height:60px;border-radius:12px;background:hsl(${i * 40} 55% 70%)"></span>Item ${i + 1}`;
+        return el;
+      });
+      let shown = tiles.slice();
+      const ready = () => col.fl.arrange(shown);
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
+      document.querySelector('#col-shuffle').addEventListener('click', () => { shown = shown.slice().sort(() => Math.random() - 0.5); ready(); });
+      document.querySelector('#col-odd').addEventListener('click', (e) => {
+        const odd = shown.length === tiles.length;
+        shown = odd ? tiles.filter((_, i) => i % 2 === 0) : tiles.slice();
+        e.currentTarget.querySelector('.fl-button-label').textContent = odd ? 'Show all' : 'Only odd';
+        ready();
+      });
+      document.querySelector('#col-view').addEventListener('click', () => col.fl.view(col.dataset.view === 'grid' ? 'list' : 'grid'));
+    })();
+
     const messages = { '': 'Link copied', success: 'Changes saved', warning: 'You are offline', danger: 'Upload failed' };
     document.querySelectorAll('[data-toast]').forEach((button) => {
       button.addEventListener('click', () => Fluidity.toast(messages[button.dataset.toast], { type: button.dataset.toast }));
