@@ -27,6 +27,38 @@
     return Liquid.create(layer);
   }
 
+  // A jelly wobble: squash one way, overshoot the other, settle
+  function jelly(el, amount = 1, from = 'wide') {
+    if (reducedMotion.matches) return;
+    const a = 0.07 * amount;
+    const [w, t] = from === 'wide' ? [1 + a, 1 - a] : [1 - a, 1 + a];
+    el.animate([
+      { scale: `${w} ${t}` },
+      { scale: `${2 - w * 0.95} ${2 - t * 0.95}`, offset: 0.35 },
+      { scale: `${1 + (w - 1) * 0.3} ${1 + (t - 1) * 0.3}`, offset: 0.7 },
+      { scale: '1 1' },
+    ], { duration: 560, easing: 'ease-out' });
+  }
+
+  // Tiny drops fly out of an element and fade
+  function splashDrops(el, count = 7, reach = 24) {
+    if (reducedMotion.matches) return;
+    const turn = Math.random() * Math.PI;
+    for (let i = 0; i < count; i++) {
+      const drop = element('span', 'fl-splash-drop', el);
+      const angle = turn + (i / count) * Math.PI * 2;
+      const far = reach * (0.75 + Math.random() * 0.5);
+      const size = 4 + Math.random() * 4;
+      drop.style.width = drop.style.height = `${size}px`;
+      const at = (k) => `calc(-50% + ${Math.cos(angle) * far * k}px) calc(-50% + ${Math.sin(angle) * far * k}px)`;
+      drop.animate([
+        { translate: at(0.4), scale: 0.6 },
+        { translate: at(0.85), scale: 1.2, offset: 0.4 },
+        { translate: at(1), scale: 0 },
+      ], { duration: 560 + Math.random() * 140, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' }).onfinish = () => drop.remove();
+    }
+  }
+
   function once(el, key) {
     if (el.dataset[key]) return false;
     el.dataset[key] = '1';
@@ -39,10 +71,20 @@
     const liquid = liquidLayer(control);
     const knob = () => (isChecked(control) ? { x: 26, y: 4, w: 22, h: 22 } : { x: 8, y: 8, w: 14, h: 14 });
 
+    // Held down, the knob stretches toward the other side
+    const held = () => (isChecked(control) ? { x: 19, y: 5, w: 29, h: 20 } : { x: 7, y: 7, w: 22, h: 16 });
+    let pressed = false;
+    const release = () => { if (pressed) { pressed = false; liquid.glide(knob(), 300); } };
+
     liquid.set(knob());
+    control.addEventListener('pointerdown', () => { pressed = true; liquid.glide(held(), 180); });
+    control.addEventListener('pointerleave', release);
+    control.addEventListener('pointercancel', release);
     control.addEventListener('click', () => {
+      pressed = false;
       control.setAttribute('aria-checked', String(!isChecked(control)));
       liquid.pour(knob());
+      jelly(control, 0.7);
       control.dispatchEvent(new Event('change', { bubbles: true }));
     });
     control.fl = {
@@ -60,8 +102,11 @@
 
     liquid.set(fill());
     control.addEventListener('click', () => {
-      control.setAttribute('aria-checked', String(!isChecked(control)));
+      const on = !isChecked(control);
+      control.setAttribute('aria-checked', String(on));
       liquid.pour(fill());
+      jelly(control, on ? 1.3 : 0.6, 'tall');
+      if (on) setTimeout(() => splashDrops(control), 90);
       control.dispatchEvent(new Event('change', { bubbles: true }));
     });
   }
@@ -85,6 +130,10 @@
       syncFocus();
       if (had) liquid.pour(dot(radio));
       else liquid.set(dot(radio));
+      if (!reducedMotion.matches) {
+        radio.animate([{ scale: 1 }, { scale: 1.3 }, { scale: 0.92 }, { scale: 1 }],
+          { duration: 520, delay: had ? 200 : 0, easing: 'ease-out', pseudoElement: '::before' });
+      }
       group.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
@@ -331,6 +380,29 @@
       label.append(...button.childNodes);
       button.append(label);
     }
+    let down = false;
+    button.addEventListener('pointerdown', (event) => {
+      if (button.disabled || event.button !== 0) return;
+      down = true;
+      if (reducedMotion.matches) return;
+      const r = button.getBoundingClientRect();
+      const x = event.clientX - r.left;
+      const y = event.clientY - r.top;
+      const size = 2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y));
+      const splash = element('span', 'fl-button-splash', button);
+      Object.assign(splash.style, { left: `${x}px`, top: `${y}px`, width: `${size}px`, height: `${size}px` });
+      splash.animate([
+        { scale: 0, opacity: 0.3, rotate: '0deg' },
+        { scale: 0.75, opacity: 0.22, rotate: '25deg', offset: 0.55 },
+        { scale: 1, opacity: 0, rotate: '40deg' },
+      ], { duration: 700, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }).onfinish = () => splash.remove();
+    });
+    const up = () => { if (down) { down = false; jelly(button, 0.6); } };
+    button.addEventListener('pointerup', up);
+    button.addEventListener('pointerleave', () => { down = false; });
+    button.addEventListener('keydown', (event) => {
+      if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) jelly(button, 0.5);
+    });
   }
 
   function setLoading(button, loading) {
@@ -3242,8 +3314,20 @@
     };
   }
 
+  // Text field: the focus fill pours in from where you click
+  function setupField(field) {
+    const input = field.querySelector(':scope > .fl-input');
+    if (!input) return;
+    input.addEventListener('pointerdown', (event) => {
+      const r = input.getBoundingClientRect();
+      input.style.setProperty('--fl-pour-x', `${event.clientX - r.left}px`);
+    });
+    input.addEventListener('blur', () => input.style.removeProperty('--fl-pour-x'));
+  }
+
   const setups = [
     ['.fl-sidenav', setupSidenav],
+    ['.fl-field', setupField],
     ['.fl-unfurl', setupUnfurl],
     ['.fl-collection', setupCollection],
     ['.fl-switch', setupSwitch],
@@ -3288,7 +3372,7 @@
     });
   }
 
-  window.Fluidity = { init, parseMoney, formatMoney, readImage, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump, openMenu, closeMenu, layoutDocks, dockInsets: insets };
+  window.Fluidity = { init, jelly, splash: splashDrops, parseMoney, formatMoney, readImage, toast, openModal, closeModal, openSheet, closeSheet, setLoading, setProgress, bump, openMenu, closeMenu, layoutDocks, dockInsets: insets };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init());
   else init();

@@ -2260,3 +2260,77 @@
   .fl-sidenav-list a:hover { translate: 0 0; }
   .fl-sidenav-group { align-self: center; width: 1px; height: 18px; margin: 0 6px; padding: 0; overflow: hidden; color: transparent; background: var(--fl-track); opacity: 1; }
 }
+
+/* Motion for the basic controls */
+
+/* Buttons: a liquid splash spreads from the press point */
+.fl-button { isolation: isolate; overflow: hidden; }
+.fl-button-splash {
+  position: absolute;
+  z-index: -1;
+  translate: -50% -50%;
+  background: currentColor;
+  border-radius: 46% 54% 52% 48% / 55% 47% 53% 45%;
+  pointer-events: none;
+}
+
+/* Loading: the label melts away as the drops pop in */
+.fl-button-label { transition: opacity 0.2s ease, scale 0.35s var(--fl-spring), filter 0.25s ease; }
+.fl-button.is-loading .fl-button-label { scale: 0.7 0.5; filter: blur(4px); }
+.fl-button .fl-dots { scale: 0.3; transition: opacity 0.2s ease, scale 0.5s var(--fl-spring); }
+.fl-button.is-loading .fl-dots { scale: 1; }
+
+/* Text field: the fill pours in from where you click */
+@property --fl-pour { syntax: '<length-percentage>'; inherits: false; initial-value: 0%; }
+:where(.fl-field) > .fl-input,
+:where(.fl-field) > .fl-input:focus {
+  --fl-pour-x: 18px;
+  background: radial-gradient(circle at var(--fl-pour-x) 50%, var(--fl-card) var(--fl-pour), var(--fl-track) calc(var(--fl-pour) + 1px));
+  transition: box-shadow 0.35s var(--fl-spring), --fl-pour 0.55s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+:where(.fl-field) > .fl-input:focus { --fl-pour: 100%; }
+
+.fl-field-label { transition: color 0.2s ease, translate 0.4s var(--fl-spring); }
+.fl-field:focus-within .fl-field-label { color: var(--fl-ink); translate: 3px 0; }
+
+.fl-field.is-invalid .fl-input { animation: fl-wobble 0.5s ease-out; }
+.fl-field.is-invalid .fl-field-hint { animation: fl-drip 0.5s var(--fl-spring); }
+
+@keyframes fl-wobble {
+  20% { translate: -6px 0; scale: 1.02 0.96; }
+  45% { translate: 5px 0; }
+  70% { translate: -2px 0; }
+  100% { translate: 0 0; scale: 1; }
+}
+
+@keyframes fl-drip {
+  from { opacity: 0; translate: 0 -6px; scale: 1 0.6; }
+}
+
+/* Switch: the track gives a little under the finger */
+.fl-switch { transition: scale 0.35s var(--fl-spring); }
+.fl-switch:active { scale: 0.94 0.9; transition-duration: 0.1s; }
+
+/* Checkbox: squash on press, droplets on check */
+.fl-check { transition: scale 0.35s var(--fl-spring); }
+.fl-check:active { scale: 0.84; transition-duration: 0.1s; }
+.fl-splash-drop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  background: var(--fl-ink);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* Radio: rings swell on hover, squash on press */
+.fl-radio::before { transition: border-color 0.2s ease, scale 0.35s var(--fl-spring); }
+.fl-radio:hover::before { scale: 1.1; border-color: color-mix(in srgb, var(--fl-ink) 55%, var(--fl-ring)); }
+.fl-radio[aria-checked="true"]::before { border-color: var(--fl-ink); }
+.fl-radio:active::before { scale: 0.82; transition-duration: 0.1s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-field.is-invalid .fl-input, .fl-field.is-invalid .fl-field-hint { animation: none; }
+  :where(.fl-field) > .fl-input, .fl-switch, .fl-check, .fl-radio::before, .fl-field-label, .fl-button-label, .fl-button .fl-dots { transition-duration: 0s !important; }
+}
