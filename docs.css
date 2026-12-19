@@ -89,6 +89,7 @@ pre code { color: inherit; }
   .docs { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 32px 18px 96px; }
   .docs-nav { position: static; display: flex; flex-wrap: wrap; }
   .docs-nav strong { width: 100%; }
+  .docs-nav .docs-nav-group { width: 100%; margin: 10px 0 2px; }
   .docs-intro h1 { font-size: 34px; }
 }
 
@@ -99,3 +100,5 @@ pre code { color: inherit; }
   font-size: 13px;
   font-weight: 700;
 }
+
+.docs-dark { background: var(--fl-surface); }

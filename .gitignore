@@ -4,3 +4,8 @@ docs/plans/
 docs/specs/
 node_modules/
 .DS_Store
+.impeccable/
+
+# Wishlist app and its upload builds stay out of this repo
+wishlist/
+dist/
